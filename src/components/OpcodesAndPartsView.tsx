@@ -42,10 +42,10 @@ const OPCODE_ROWS = [
   },
   {
     pattern: '001 0 1 zzz',
-    mnemonic: 'ZLOAD Quelle',
+    mnemonic: 'ZHI Quelle',
     ei: '0',
     eo: '1',
-    what: 'Register zzz liegt vollständig auf dem Bus. Alle 8 Bit werden nach Z kopiert; Quellregister und Flags bleiben unverändert.',
+    what: 'Register zzz liegt auf dem Bus. Der zweite Umschalter (74HC157 HI) schreibt die unteren 4 Bit vom Bus in die oberen 4 Bit von Z; untere Hälfte von Z & Flags unverändert.',
   },
   {
     pattern: '001 000 01',
