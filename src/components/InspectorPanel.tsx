@@ -189,9 +189,9 @@ export function InspectorPanel({
           </span>
         </div>
         <div className="flex justify-between">
-          <span>ZHI (00101 → Z oben):</span>
-          <span className={signals.zHiBusHit_n === 0 ? 'font-bold text-teal-700' : ''}>
-            {signals.zHiBusHit_n}
+          <span>ZLOAD (00101 → Z vollständig):</span>
+          <span className={signals.zLoadHit_n === 0 ? 'font-bold text-teal-700' : ''}>
+            {signals.zLoadHit_n}
           </span>
         </div>
         <div className="flex justify-between">
@@ -266,10 +266,12 @@ function LivePinSummary({
       break;
     case 'mux157':
       rows = [
-        ['LO: A(ALU) / B(Konst)', `${signals.aluResult} / ${signals.constVal}`],
-        ['LO: S_LO → Ausgang', `${signals.muxS} → ${signals.muxOut}`],
-        ['HI: A(Bus) / B(KonstH)', `${signals.aluB} / ${signals.constVal}`],
-        ['HI: S_HI → Ausgang', `${signals.muxHiS} → ${signals.muxHiOut}`],
+        ['LO-Quelle: ALU / Bus[3:0]', `${signals.aluResult} / ${signals.busValue & 0x0f}`],
+        ['S_BUS → LO-Quelle', `${signals.muxLoBusS} → ${signals.muxLoSourceOut}`],
+        ['LO-Final: Quelle / Konst', `${signals.muxLoSourceOut} / ${signals.constVal}`],
+        ['S_LO → Z[3:0]', `${signals.muxS} → ${signals.muxOut}`],
+        ['HI: Bus[7:4] / KonstH', `${(signals.busValue >>> 4) & 0x0f} / ${signals.constVal}`],
+        ['S_HI → Z[7:4]', `${signals.muxHiS} → ${signals.muxHiOut}`],
       ];
       break;
     case 'zReg': {
@@ -314,8 +316,9 @@ function LivePinSummary({
     case 'detZHi':
       rows = [
         ['Bit 1–5', `${signals.bit1}${signals.bit2}${signals.bit3}${signals.bit4}${signals.bit5}`],
-        ['/ZHI (00101)', `${signals.zHiBusHit_n}`],
-        ['Bus[3:0] → Z[7:4]', `${toBin(signals.aluB, 4)} (${signals.aluB})`],
+        ['/ZLOAD (00101)', `${signals.zLoadHit_n}`],
+        ['Bus[3:0] → Z[3:0]', `${toBin(signals.busValue & 0x0f, 4)}`],
+        ['Bus[7:4] → Z[7:4]', `${toBin((signals.busValue >>> 4) & 0x0f, 4)}`],
       ];
       break;
     case 'clockLogic':
