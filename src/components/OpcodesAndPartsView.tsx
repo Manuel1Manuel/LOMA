@@ -48,6 +48,13 @@ const OPCODE_ROWS = [
     what: 'Register zzz liegt auf dem Bus. Der zweite Umschalter (74HC157 HI) schreibt die unteren 4 Bit vom Bus in die oberen 4 Bit von Z; untere Hälfte von Z & Flags unverändert.',
   },
   {
+    pattern: '010 0 1 zzz',
+    mnemonic: 'ZHH Quelle',
+    ei: '0',
+    eo: '1',
+    what: 'Kopiert die oberen 4 Bit von Register zzz in die oberen 4 Bit von Z; untere Hälfte von Z & Flags unverändert.',
+  },
+  {
     pattern: '001 000 01',
     mnemonic: 'JZ next (2 Byte)',
     ei: '0',
