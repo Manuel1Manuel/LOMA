@@ -350,6 +350,7 @@ function describeWire(id: string, state: CpuState, s: EvaluatedSignals): WireDet
   if (id === 'bus-to-157-lo-src') return { id, title: 'Datenbus[3:0] → 74HC157 LO-Quelle InB', fn: 'Führt Bus[3:0] in den LO-Quellenmux; bei ZLOAD wählt S_BUS=1 diese vier Leitungen aus.', bits: 4, value: `${toBin(s.busValue & 0x0f, 4)} (${s.busValue & 0x0f})`, stateLabel: s.zLoadHit_n === 0 ? 'AKTIV (ZLOAD)' : s.busDriven ? `vom Bus (${s.busSource})` : 'Hi-Z / 0', stateTone: s.zLoadHit_n === 0 ? 'on' : s.busDriven ? 'bus' : 'off', color: COLORS.bus };
   if (id === 'mux157-lo-src-to-lo') return { id, title: '74HC157 LO-Quelle Y → LO-Finalmux InA', fn: 'Leitet ALU oder Bus[3:0] an den zweiten LO-Multiplexer weiter; dieser wählt bei Bedarf die Konstante LO.', bits: 4, value: `${toBin(s.muxLoSourceOut, 4)} (${s.muxLoSourceOut})`, stateLabel: s.muxLoBusS === 1 ? 'Quelle: Bus[3:0]' : 'Quelle: ALU', stateTone: 'on', color: s.muxLoBusS === 1 ? COLORS.bus : COLORS.alu };
   if (id === 'zload-to-sbus') return { id, title: '/ZLOAD → NOT → S_BUS', fn: 'Invertiert das aktive Low-Signal /ZLOAD. S_BUS=1 wählt Bus[3:0], S_BUS=0 wählt das ALU-Ergebnis.', bits: 1, value: `${s.zLoadHit_n} → ${s.muxLoBusS}`, stateLabel: s.muxLoBusS === 1 ? 'Bus[3:0] ausgewählt' : 'ALU ausgewählt', stateTone: bitTone(s.muxLoBusS), color: COLORS.bus };
+  if (id === 'sbus-to-mux') return { id, title: 'NOT-Ausgang → S_BUS am LO-Quellenmux', fn: 'Steuert den LO-Quellenmux: S_BUS=1 bei ZLOAD wählt Bus[3:0], sonst S_BUS=0 und wählt das ALU-Ergebnis.', bits: 1, value: `${s.muxLoBusS}`, stateLabel: s.muxLoBusS === 1 ? 'Bus[3:0]' : 'ALU', stateTone: bitTone(s.muxLoBusS), color: COLORS.bus };
   if (id.startsWith('const-b-')) {
     const idx = Number(id.slice(8));
     const railMap = [2, 5, 6, 7];
@@ -1485,6 +1486,8 @@ export function SchematicSvg({
         <Dot x={992} y={830} color={COLORS.bit5} r={2.4} active={signals.bit5 === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
         <Wire id="zload-det-in" onPick={handlePickWire} selected={selectedWireId === 'zload-det-in'} d="M 976 980 L 1004 980" color={COLORS.bus} width={1.7} active={(signals.bit1 | signals.bit2 | signals.bit4) === 0} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
         <Wire id="zload-hit-to-und" onPick={handlePickWire} selected={selectedWireId === 'zload-hit-to-und'} d="M 1054 994 L 1118 994" color={COLORS.bus} width={1.9} active={signals.zLoadHit_n === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
+        <Wire id="zload-to-sbus" onPick={handlePickWire} selected={selectedWireId === 'zload-to-sbus'} d="M 1054 994 L 1082 994 L 1082 690 L 1780 690 L 1780 470 L 1570 470" color={COLORS.bus} width={1.8} active={signals.zLoadHit_n === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
+        <Dot x={1054} y={994} color={COLORS.bus} r={2.8} active={signals.zLoadHit_n === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
         <Wire id="zload-to-lo-and" onPick={handlePickWire} selected={selectedWireId === 'zload-to-lo-and'} d="M 1088 994 L 1088 1040 L 1144 1040 L 1144 895 L 1172 895" color={COLORS.bus} width={1.8} active={signals.zLoadHit_n === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
         <Dot x={1088} y={994} color={COLORS.bus} r={2.7} active={signals.zLoadHit_n === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
 
@@ -1729,6 +1732,8 @@ export function SchematicSvg({
           <text x="1548" y="437" textAnchor="end" fontSize="7.2" fontWeight="700" fill={signals.muxLoBusS === 1 ? COLORS.bus : COLORS.alu} style={{ fontFamily: 'var(--font-mono)' }}>{`S_BUS=${signals.muxLoBusS}`}</text>
           <text x="1449" y="437" fontSize="7.2" fill="#64748B" style={{ fontFamily: 'var(--font-mono)' }}>/E=0</text>
         </g>
+        <GateSymbol type="NOT" x={1570} y={450} w={32} h={28} active={signals.muxLoBusS === 1} activeColor={COLORS.bus} label="NOT" />
+        <Wire id="sbus-to-mux" onPick={handlePickWire} selected={selectedWireId === 'sbus-to-mux'} d="M 1602 464 L 1630 464 L 1630 437 L 1554 437" color={COLORS.bus} width={1.8} active={signals.muxLoBusS === 1} opacity={groupOpacity(filter, ['control', 'bus'])} />
         <Wire id="mux157-lo-src-to-lo" onPick={handlePickWire} selected={selectedWireId === 'mux157-lo-src-to-lo'} d="M 1554 402 L 1580 402 L 1580 112 L 1428 112 L 1428 166 L 1442 166" color={signals.muxLoBusS === 1 ? COLORS.bus : COLORS.alu} width={2.4} active={signals.zClkEnable_n === 0} halo opacity={groupOpacity(filter, ['alu', 'bus', 'const'])} />
         <text x="1570" y="122" textAnchor="middle" fontSize="8.1" fontWeight="600" fill={signals.muxLoBusS === 1 ? COLORS.bus : COLORS.alu} style={{ fontFamily: 'var(--font-mono)' }}>LO-Quelle → LO-Final</text>
 
