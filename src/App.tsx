@@ -73,6 +73,7 @@ export default function App() {
   const [lightMode, setLightMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [stepsPerSecond, setStepsPerSecond] = useState(10);
   const [tab, setTab] = useState<ViewTab>('schematic');
   const [sidePanel, setSidePanel] = useState<'ram' | 'info'>('ram');
   const [cpu, setCpu] = useState<CpuState>(() => createInitialCpuState());
@@ -145,9 +146,9 @@ export default function App() {
       } else {
         executeRisingEdge(current);
       }
-    }, 420);
+    }, Math.max(5, 1000 / (stepsPerSecond * 2)));
     return () => window.clearInterval(id);
-  }, [isPlaying, executeRisingEdge]);
+  }, [isPlaying, executeRisingEdge, stepsPerSecond]);
 
   const handleRisingEdge = useCallback(() => {
     setIsPlaying(false);
@@ -226,6 +227,25 @@ export default function App() {
   const handleTogglePlay = () => {
     setIsPlaying((p) => !p);
   };
+
+  const speedControl = (
+    <label className="flex w-32 sm:w-40 flex-col gap-0.5 px-2 shrink-0">
+      <span className="flex items-center justify-between text-[10px] font-semibold text-slate-600 whitespace-nowrap">
+        <span>Tempo</span>
+        <span className="font-mono tabular-nums">{stepsPerSecond} Schritte/s</span>
+      </span>
+      <input
+        type="range"
+        min={1}
+        max={100}
+        step={1}
+        value={stepsPerSecond}
+        onChange={(event) => setStepsPerSecond(Math.min(100, Math.max(1, Number(event.target.value))))}
+        aria-label="Ausführungsgeschwindigkeit in Schritten pro Sekunde"
+        className="w-full h-2 accent-teal-700 cursor-pointer"
+      />
+    </label>
+  );
 
   const handleToggleClock = () => {
     setIsPlaying(false);
@@ -419,6 +439,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            {speedControl}
             <button
               type="button"
               onClick={handleTogglePlay}
@@ -621,6 +642,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            {speedControl}
             <button
               type="button"
               onClick={handleTogglePlay}
@@ -769,6 +791,7 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          {speedControl}
           <button
             type="button"
             onClick={enterFullscreen}
