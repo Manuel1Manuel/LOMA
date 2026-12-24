@@ -179,6 +179,15 @@ export function decodeMnemonic(
     };
   }
 
+  // Obere 4 Bit von Register -> obere 4 Bit von Z: 010 0 1 zzz
+  if (bit1 === 0 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 1) {
+    return {
+      mnemonic: `ZHH ${srcName}`,
+      category: 'ZHI',
+      summary: `Kopiert die oberen 4 Bit von ${srcName} in die oberen 4 Bit von Z. Z[3:0] und Flags bleiben unverändert.`,
+    };
+  }
+
   // Jump Next (2-Byte): 001 000 xx
   if (bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 0 && bit6 === 0) {
     const cond = (bit7 << 1) | bit8;
@@ -291,6 +300,8 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const constHiHit_n: Bit = (bit1 & notBit2 & nor45) === 1 ? 0 : 1;
   const zHiBusHit_n: Bit =
     bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1 ? 0 : 1;
+  const zhhHit_n: Bit =
+    bit1 === 0 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
   const muxS: Bit = constHit_n === 0 ? 1 : 0;
   const muxHiS: Bit = constHiHit_n === 0 ? 1 : 0;
 
@@ -338,7 +349,8 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
 
   // ALU (always computes continuously!)
   const aluA = state.regs[0] & 0x0f;
-  const aluB = (busDriven ? busValue : 0) & 0x0f;
+  // Umschalter vor ALU-Eingang B: bei ZHH obere, sonst untere 4 Bus-Bits
+  const aluB = ((busDriven ? busValue : 0) >> (zhhHit_n === 0 ? 4 : 0)) & 0x0f;
   const aluOp = state.regs[6] & 0x07;
   const aluCin = state.carryFlag;
   const { result: aluResult, cout: aluCout } = computeAlu(aluA, aluB, aluOp, aluCin);
@@ -351,7 +363,7 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
 
   // Clock gating logic (OR with clock -> blocked during address byte!)
   const zClkEnable_n: Bit = (aluHit_n & constHit_n) as Bit;
-  const zHiClkEnable_n: Bit = (constHiHit_n & zHiBusHit_n) as Bit;
+  const zHiClkEnable_n: Bit = (constHiHit_n & zHiBusHit_n & zhhHit_n) as Bit;
   const clkZ: Bit = (state.clock | zClkEnable_n) as Bit;
   const clkZHi: Bit = (state.clock | zHiClkEnable_n) as Bit;
   const clkFlags: Bit = (state.clock | aluHit_n) as Bit;
@@ -408,6 +420,7 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
     constHit_n,
     constHiHit_n,
     zHiBusHit_n,
+    zhhHit_n,
     muxS,
     muxHiS,
     constVal,
@@ -516,7 +529,7 @@ export function stepRisingEdge(state: CpuState): {
     const srcDesc =
       sig.muxHiS === 1
         ? `Konstante HI ${sig.constVal} (${toBin(sig.constVal, 4)})`
-        : `Bus[3:0] von ${sig.busSource} (${toBin(sig.aluB, 4)})`;
+        : `Bus[${sig.zhhHit_n === 0 ? '7:4' : '3:0'}] von ${sig.busSource} (${toBin(sig.aluB, 4)})`;
     beforeParts.push(`74HC157 HI S=${sig.muxHiS} → ${srcDesc}`);
     nextZ = ((sig.muxHiOut & 0x0f) << 4) | (nextZ & 0x0f);
     edgeParts.push(`Z[7:4] ← ${toBin(sig.muxHiOut & 0x0f, 4)} (Z=${nextZ})`);
@@ -659,6 +672,11 @@ export function assembleProgram(source: string): AssembleResult {
         }
         const src = parseRegIndex(parts[1]);
         byte = 0b00101000 | src;
+      } else if (op === 'ZHH') {
+        if (parts.length !== 2) {
+          throw new Error(`Erwartet: ZHH <Quelle> (z. B. ZHH B)`);
+        }
+        byte = 0b01001000 | parseRegIndex(parts[1]);
       } else if (op === 'JMP' || op === 'JZ' || op === 'JC') {
         if (parts.length !== 2) {
           throw new Error(`Erwartet: ${op} <Adresse 0–255>${op === 'JMP' ? ' oder JMP H' : ''}`);
