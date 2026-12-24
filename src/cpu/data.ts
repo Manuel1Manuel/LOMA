@@ -373,6 +373,15 @@ export interface ExplanationSection {
 
 export const EXPLANATION_SECTIONS: ExplanationSection[] = [
   {
+    title: 'Befehl ZHH: obere 4 Bit nach Z[7:4]',
+    signal: '010 01 zzz',
+    paragraphs: [
+      'Das Register zzz liegt auf dem Datenbus. Ein zusätzlicher 74HC157 vor dem ALU-Eingang B gibt dann die oberen statt der unteren 4 Bus-Bits weiter (A = Bus 0–3, B = Bus 4–7, /E an GND).',
+      'Erkennung mit freien Gattern: NOR4(Bit 1, NOT Bit 2, Bit 3, Bit 4), dann NAND mit Bit 5 ergibt /ZHH. NOT /ZHH steuert S. /ZHH geht zusätzlich per UND in die Taktfreigabe von Z[7:4].',
+      'Z[3:0], Carry und Zero bleiben unverändert.',
+    ],
+  },
+  {
     title: '1. RAM (6116) und Zähler (2× 74HC163)',
     signal: 'A0–A7 → RAM → Bit 1 bis Bit 8',
     paragraphs: [
@@ -464,7 +473,7 @@ export const PARTS_LIST = [
   { name: '74HC574N', qty: '10', role: '8 Register (A–H), Zwischenregister Z (+ Reserve)' },
   { name: '74HC244N', qty: '3', role: 'Buffer für Register A, G sowie rohe RAM-Adresse (Jump) zum Bus' },
   { name: '74HC138N', qty: '2+', role: 'Input-Decoder und Output-Decoder (plus Reserve)' },
-  { name: '74HC157N', qty: '3', role: 'LO-Quelle (ALU/Bus[3:0]), LO-Final (Quelle/Konstante) und HI (Bus[7:4]/Konstante)' },
+  { name: '74HC157N', qty: '4', role: 'LO-Quelle (ALU/Bus[3:0]), LO-Final (Quelle/Konstante), HI (Umschalter-Ausgang/Konstante) und Wahl Bus[3:0]/Bus[7:4] für ZHH' },
   { name: '74HC151N', qty: '1', role: '8:1-Wähler für Sprungbedingungen (JMP, JZ, JC)' },
   { name: '74HC74N', qty: '1', role: '2 D-Flip-Flops (Carry-Flag & Zero-Flag)' },
   { name: '74HC10N', qty: '2', role: '3-fach-NAND (Konst LO/HI & ZLOAD-Erkenner)' },
@@ -483,7 +492,7 @@ export const PARTS_COPY_TEXT = `6116 (DIP-24, schmal): 1
 74HC574N: 10
 74HC244N: 3
 74HC138N: 2
-74HC157N: 3
+74HC157N: 4
 74HC151N: 1
 74HC74N: 1
 74HC10N: 2
