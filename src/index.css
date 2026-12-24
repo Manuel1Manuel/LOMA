@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html, body {
+  font-family: var(--font-sans);
+  background-color: #F4F6F9;
+  color: #0F172A;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+}
+
+.schematic-grid {
+  background-color: #FAFBFD;
+  background-image:
+    radial-gradient(circle, #CBD5E1 0.9px, transparent 0.9px);
+  background-size: 20px 20px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes edgeFlash {
+    0% { opacity: 1; }
+    50% { opacity: 0.35; }
+    100% { opacity: 1; }
+  }
+  .edge-flash {
+    animation: edgeFlash 240ms ease-out;
+  }
+}
+
+/* Clean custom scrollbars for code/table panels */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}

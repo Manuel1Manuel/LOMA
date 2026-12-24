@@ -1,0 +1,6 @@
+{
+  "name": "8-Bit Breadboard-Computer Schaltplan",
+  "description": "Vollständiger, interaktiver Schaltplan und Takt-Simulator für einen selbstgebauten 8-Bit Breadboard-Computer mit 6116-RAM, 4-Bit-ALU, 8 Registern, 74HC-Steuerlogik und Sprungeinheit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
