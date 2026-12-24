@@ -100,6 +100,10 @@ export interface EvaluatedSignals {
   constHit_n: Bit; // NAND3(bit1, bit2, nor45) -> Low on 11x00xxx (Z low nibble)
   constHiHit_n: Bit; // NAND3(bit1, !bit2, nor45) -> Low on 10x00xxx (Z high nibble)
   zHiBusHit_n: Bit; // Low on 00101zzz (copies Bus[3:0] -> Z[7:4])
+  selHiS: Bit; // High on 01x01zzz: erster Umschalter nimmt Bus[7:4] (ZHH, ZLH)
+  zlhHit_n: Bit; // Low on 01101zzz (Bus[7:4] -> Z[3:0])
+  zllHit_n: Bit; // Low on 10001zzz (Bus[3:0] -> Z[3:0])
+  muxDirS: Bit; // High bei ZLH/ZLL: Z[3:0] direkt vom Umschalter statt von der ALU
   zhhHit_n: Bit; // Low on 01001zzz (copies Bus[7:4] -> Z[7:4])
   muxS: Bit; // NOT(constHit_n) -> High on 11x00xxx -> 74HC157 LO S pin
   muxHiS: Bit; // NOT(constHiHit_n) -> High on 10x00xxx -> 74HC157 HI S pin (0=Bus[3:0], 1=KONSTH)
