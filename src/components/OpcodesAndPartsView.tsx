@@ -55,6 +55,20 @@ const OPCODE_ROWS = [
     what: 'Kopiert die oberen 4 Bit von Register zzz in die oberen 4 Bit von Z; untere Hälfte von Z & Flags unverändert.',
   },
   {
+    pattern: '011 0 1 zzz',
+    mnemonic: 'ZLH Quelle',
+    ei: '0',
+    eo: '1',
+    what: 'Kopiert die oberen 4 Bit von Register zzz direkt in die unteren 4 Bit von Z; obere Hälfte von Z & Flags unverändert.',
+  },
+  {
+    pattern: '100 0 1 zzz',
+    mnemonic: 'ZLL Quelle',
+    ei: '0',
+    eo: '1',
+    what: 'Kopiert die unteren 4 Bit von Register zzz direkt in die unteren 4 Bit von Z; obere Hälfte von Z & Flags unverändert.',
+  },
+  {
     pattern: '001 000 01',
     mnemonic: 'JZ next (2 Byte)',
     ei: '0',
