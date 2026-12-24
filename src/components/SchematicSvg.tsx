@@ -1144,6 +1144,7 @@ export function SchematicSvg({
         })}
 
         <Wire id="bus-to-alu" onPick={handlePickWire} selected={selectedWireId === 'bus-to-alu'} d="M 1278 50 L 1278 92 M 1278 126 L 1278 148" color={COLORS.bus} width={2.8} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'alu'])} />
+        {/* Zusätzlicher 74HC157: untere (A) oder obere (B) 4 Bus-Bits, S = NOT /ZHH */}
         <g data-node="true" onClick={(e) => { e.stopPropagation(); setSelectedWireId(null); onSelect('mux157'); }} className="cursor-pointer">
           <rect x="1214" y="92" width="128" height="34" rx="6" fill={signals.zhhHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={boxStroke('mux157', signals.zhhHit_n === 0 ? COLORS.bus : '#94A3B8')} strokeWidth={boxSw('mux157')} />
           <text x="1278" y="106" textAnchor="middle" fontSize="8.8" fontWeight="700" fill="#334155" style={{ fontFamily: 'var(--font-mono)' }}>74HC157 (WAHL)</text>
