@@ -59,7 +59,7 @@ export function SimulatorView({
             Programm-Editor (6116 RAM)
           </h2>
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            Schreibe Befehle (<span className="font-mono">KONST 5</span>, <span className="font-mono">KONSTH 10</span>, <span className="font-mono">ZHI A</span>, <span className="font-mono">GETZ C</span>, <span className="font-mono">MOV H, B</span>, <span className="font-mono">ALU B</span>, <span className="font-mono">JMP 12</span>, <span className="font-mono">JZ 8</span>, <span className="font-mono">JC 8</span>, <span className="font-mono">JMP H</span>) oder 8-Bit-Binärwerte wie <span className="font-mono">1111 1001</span>.
+            Schreibe Befehle (<span className="font-mono">KONST 5</span>, <span className="font-mono">KONSTH 10</span>, <span className="font-mono">ZLOAD A</span>, <span className="font-mono">GETZ C</span>, <span className="font-mono">MOV H, B</span>, <span className="font-mono">ALU B</span>, <span className="font-mono">JMP 12</span>, <span className="font-mono">JZ 8</span>, <span className="font-mono">JC 8</span>, <span className="font-mono">JMP H</span>) oder 8-Bit-Binärwerte wie <span className="font-mono">1111 1001</span>.
           </p>
         </div>
 
