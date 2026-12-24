@@ -26,9 +26,9 @@ export const INSTRUCTION_PRESETS: InstructionPreset[] = [
   },
   {
     id: 'zhi_a',
-    label: 'ZHI A (A → Z oben)',
+    label: 'ZLOAD A (A → Z vollständig)',
     byte: 0b00101000,
-    hint: '001 0 1 000 — untere 4 Bit von A in obere 4 Bit von Z',
+    hint: '001 0 1 000 — alle 8 Bit von A nach Z kopieren',
     suggestedRegs: { A: 5 },
   },
   {
@@ -237,13 +237,14 @@ export const COMPONENT_INFO: Record<ComponentId, ComponentInfo> = {
   },
   mux157: {
     id: 'mux157',
-    title: 'Umschalter (LO & HI)',
-    chip: '2× 74HC157',
-    summary: 'Zwei 4-Bit-Umschalter vor den beiden Hälften von Z.',
+    title: 'Umschalter (LO-Quelle, LO-Final & HI)',
+    chip: '3× 74HC157',
+    summary: 'Drei 4-Bit-Umschalter bilden die drei Quellen für beide Hälften von Z vollständig ab.',
     details: [
-      '74HC157 LO (untere 4 Bit von Z): wählt zwischen ALU-Ergebnis R0–R3 (S=0) und Konstante LO 11x00xxx (S=1).',
-      '74HC157 HI (obere 4 Bit von Z): wählt zwischen den unteren 4 Bit vom Datenbus (S=0, Befehl 001 01 zzz) und Konstante HI 10x00xxx (S=1).',
-      'Beide /E-Pins liegen fest auf GND.',
+      '74HC157 LO-Quelle: wählt ALU-Ergebnis R0–R3 (S_BUS=0) oder Bus[3:0] (S_BUS=1 bei ZLOAD).',
+      '74HC157 LO-Final: wählt das Ergebnis des LO-Quellenmux (S_LO=0) oder die Konstante LO 11x00xxx (S_LO=1).',
+      '74HC157 HI: wählt Bus[7:4] (S_HI=0) oder die Konstante HI 10x00xxx (S_HI=1).',
+      'Alle drei /E-Pins liegen fest auf GND. ZLOAD schaltet beide Datenpfade und beide Z-Takte gleichzeitig frei.',
     ],
   },
   zReg: {
@@ -252,9 +253,9 @@ export const COMPONENT_INFO: Record<ComponentId, ComponentInfo> = {
     chip: '2× 4-Bit (8 Bit gesamt)',
     summary: 'Hält das 8-Bit-Zwischenergebnis aus zwei unabhängig getakteten 4-Bit-Hälften.',
     details: [
-      'D0–D3 (untere 4 Bit) kommen vom 74HC157 LO; Takt = CLK Z_LO (ALU oder 11x00xxx).',
-      'D4–D7 (obere 4 Bit) kommen vom 74HC157 HI; Takt = CLK Z_HI (10x00xxx oder 001 01 zzz).',
-      'So lässt sich eine 8-Bit-Zahl aus zwei 4-Bit-Hälften zusammensetzen, ohne die jeweils andere Hälfte zu überschreiben.',
+      'D0–D3 kommen vom LO-Finalmux; davor wählt ein zusätzlicher 74HC157 zwischen ALU-Ergebnis und Bus[3:0]. CLK Z_LO reagiert auf ALU, KONST und ZLOAD.',
+      'D4–D7 kommen vom HI-Mux, der zwischen Bus[7:4] und KONSTH wählt. CLK Z_HI reagiert auf KONSTH und ZLOAD.',
+      'Bei ZLOAD liegen Bus[3:0] und Bus[7:4] gleichzeitig an beiden Z-Hälften an; beide Registerhälften speichern bei derselben steigenden Flanke.',
       '/OE kommt vom Erkenner xxx1 0000 (Low, wenn Z alle 8 Bit auf den Bus legt).',
     ],
   },
@@ -328,24 +329,25 @@ export const COMPONENT_INFO: Record<ComponentId, ComponentInfo> = {
   },
   detZHi: {
     id: 'detZHi',
-    title: 'Erkenner 00101 (ZHI)',
-    chip: 'NOR3 + NAND3',
-    summary: 'Erkennt 001 01 zzz und kopiert die unteren 4 Bit vom Bus in die oberen 4 Bit von Z.',
+    title: 'Erkenner 00101 (ZLOAD)',
+    chip: 'NOR3 + NAND3 + NOT',
+    summary: 'Erkennt 001 01 zzz und lädt das vollständige 8-Bit-Quellregister gleichzeitig in beide Hälften von Z.',
     details: [
-      'Bit 5 = 1 schaltet den Output-Decoder ein, sodass Register zzz automatisch auf dem Bus liegt.',
-      'NOR3(B1, B2, B4) und NAND3(NOR, B3, B5) geben /ZHI = 0 bei genau 001 01 zzz.',
-      'Gibt über das zweite UND-Gatter den Takt CLK Z_HI frei; S_HI bleibt 0, sodass der 74HC157 HI die unteren 4 Bus-Bits durchlässt.',
-      'Untere Hälfte von Z, Carry und Zero bleiben komplett unverändert.',
+      'Bit 5 = 1 schaltet den Output-Decoder ein, sodass das ausgewählte Register zzz mit allen 8 Bit auf dem Datenbus liegt.',
+      'NOR3(B1, B2, B4) und NAND3(NOR, B3, B5) erzeugen /ZLOAD = 0 bei genau 001 01 zzz.',
+      'Ein NOT-Gatter erzeugt S_BUS=1 aus /ZLOAD=0 und wählt damit Bus[3:0] im zusätzlichen LO-Quellenmux.',
+      'Der aktive /ZLOAD-Treffer gibt CLK Z_LO und CLK Z_HI gleichzeitig frei. Der HI-Mux übernimmt Bus[7:4].',
+      'Carry und Zero bleiben unverändert.',
     ],
   },
   clockLogic: {
     id: 'clockLogic',
     title: 'Takt-Logik',
-    chip: '2× AND + 3× OR (74HC32)',
+    chip: '3× AND + 3× OR (74HC08 + 74HC32)',
     summary: 'Erzeugt getrennte Taktsignale für Z unten, Z oben und die Flags.',
     details: [
-      'UND 1 kombiniert /ALU und /LO → OR 1 (mit Takt) ergibt CLK Z_LO.',
-      'UND 2 kombiniert /ZHI und /HI → OR 3 (mit Takt) ergibt CLK Z_HI.',
+      'Zwei UND-Gatter verknüpfen /ALU, /LO und /ZLOAD für CLK Z_LO; danach folgt OR mit dem Haupttakt.',
+      'Ein UND-Gatter verknüpft /ZLOAD und /HI für CLK Z_HI; danach folgt OR mit dem Haupttakt.',
       'OR 2 (Takt ODER /ALU) ergibt CLK Flags: Carry und Zero speichern nur bei der ALU.',
     ],
   },
@@ -400,8 +402,8 @@ export const EXPLANATION_SECTIONS: ExplanationSection[] = [
     title: '4. ALU, Umschalter (74HC157) und Zwischenregister Z',
     signal: 'A, Bus, G → ALU → 74HC157 → Z → Bus',
     paragraphs: [
-      'Die 4-Bit-ALU rechnet ständig: Register A (untere 4 Bit) verknüpft mit dem Datenbus (untere 4 Bit), gesteuert von Register G (untere 3 Bit) und dem Carry-In vom Carry-Flip-Flop. Da die Eingänge von Z nicht am Bus, sondern hinter der ALU liegen, sitzt ein 74HC157-Umschalter direkt vor Z.',
-      'Bei S = 0 reicht der 74HC157 das ALU-Ergebnis (R0–R3) an Z durch. Bei S = 1 (Konstantenbefehl 11x00xxx) legt er stattdessen direkt die 4 Befehlsbits Bit 3 (Wert 8), Bit 6 (4), Bit 7 (2) und Bit 8 (1) an Z an. Die oberen 4 Eingänge D4–D7 von Z liegen fest auf GND.',
+      'Die 4-Bit-ALU rechnet ständig: Register A (untere 4 Bit) verknüpft mit Bus[3:0], gesteuert von Register G und Carry-In. Für die drei möglichen Quellen des unteren Z-Nibbles sind zwei 74HC157 hintereinander geschaltet.',
+      'Der erste LO-Mux wählt ALU oder Bus[3:0] (S_BUS=1 bei ZLOAD). Der zweite LO-Mux wählt diese Quelle oder die Konstante aus Bit 3, 6, 7 und 8 (S_LO=1 bei KONST). Der HI-Mux wählt Bus[7:4] oder KONSTH. Damit kann ZLOAD alle 8 Busbits gleichzeitig übernehmen.',
     ],
   },
   {
@@ -430,11 +432,11 @@ export const EXPLANATION_SECTIONS: ExplanationSection[] = [
   },
   {
     title: '8. Takt-Logik (OR-Gatter statt AND-Gatter)',
-    signal: 'CLK Z = Takt OR (ALU AND Konst) · CLK Flags = Takt OR ALU',
+    signal: 'CLK Z_LO = Takt OR (ALU AND LO AND ZLOAD) · CLK Z_HI = Takt OR (HI AND ZLOAD)',
     paragraphs: [
       'Ein OR-Gatter mit dem Takt bleibt immer auf High, solange sein zweiter Eingang High ist — es entsteht keine steigende Flanke, und der Chip behält seinen Wert. Erst wenn der zweite Eingang (aktiv Low) auf 0 geht, folgt der Ausgang in der Low-Phase dem Takt und erzeugt beim Sprung auf High genau eine steigende Flanke.',
       'Der Vorteil gegenüber einem AND-Gatter: Solange der Takt High ist, bleibt der OR-Ausgang fest auf 1, selbst wenn die Befehlsbits und Decoder kurz zittern. So entstehen keine Fehlauslösungen.',
-      'Für Z werden ALU-Treffer und Konst-Treffer mit einem AND verknüpft (Low, sobald einer der beiden aktiv ist) und dann per OR mit dem Takt kombiniert. Carry und Zero hängen nur über OR an Takt und ALU-Treffer, damit eine Konstante die Flags nicht zerstört.',
+      'Für CLK Z_LO werden /ALU, /LO und /ZLOAD mit zwei hintereinandergeschalteten 2-Eingang-AND-Gattern verknüpft. Für CLK Z_HI verknüpft ein weiteres AND /HI und /ZLOAD. Beide Ergebnisse gehen jeweils in ein OR mit dem Haupttakt. Carry und Zero hängen nur über OR an Takt und /ALU, damit ZLOAD und Konstanten die Flags nicht verändern.',
     ],
   },
   {
@@ -462,15 +464,15 @@ export const PARTS_LIST = [
   { name: '74HC574N', qty: '10', role: '8 Register (A–H), Zwischenregister Z (+ Reserve)' },
   { name: '74HC244N', qty: '3', role: 'Buffer für Register A, G sowie rohe RAM-Adresse (Jump) zum Bus' },
   { name: '74HC138N', qty: '2+', role: 'Input-Decoder und Output-Decoder (plus Reserve)' },
-  { name: '74HC157N', qty: '2', role: 'Umschalter vor Z unten (ALU/Konst) und Z oben (Bus/Konst HI)' },
+  { name: '74HC157N', qty: '3', role: 'LO-Quelle (ALU/Bus[3:0]), LO-Final (Quelle/Konstante) und HI (Bus[7:4]/Konstante)' },
   { name: '74HC151N', qty: '1', role: '8:1-Wähler für Sprungbedingungen (JMP, JZ, JC)' },
   { name: '74HC74N', qty: '1', role: '2 D-Flip-Flops (Carry-Flag & Zero-Flag)' },
-  { name: '74HC10N', qty: '2', role: '3-fach-NAND (Konst LO/HI & ZHI-Erkenner)' },
+  { name: '74HC10N', qty: '2', role: '3-fach-NAND (Konst LO/HI & ZLOAD-Erkenner)' },
   { name: '74HC4002N', qty: '2', role: '4-fach-NOR (Zero, Z→Bus, ALU-Erkenner)' },
   { name: '74HC32N', qty: '1', role: '4× OR-Gatter (CLK Z_LO, CLK Z_HI, CLK Flags)' },
-  { name: '74HC08N', qty: '3', role: 'AND-Gatter (8× Befehlsbus-Sperre + Takt-UND)' },
+  { name: '74HC08N', qty: '3', role: 'AND-Gatter (8× Befehlsbus-Sperre + 3× Z-Taktfreigabe)' },
   { name: '74HC00N', qty: '1', role: '4× NAND-Gatter (Z→Bus, ALU-Erkenner)' },
-  { name: '74HC04N', qty: '1', role: '6× NOT-Gatter (S_LO, S_HI, NOT Bit 2, NOT A)' },
+  { name: '74HC04N', qty: '1', role: '6× NOT-Gatter (S_LO, S_HI, S_BUS, NOT Bit 2, NOT A)' },
   { name: '74HC14N', qty: '1', role: 'Schmitt-Trigger zum Entprellen des Takt-Tasters' },
   { name: 'TLC555CP (od. LMC555CN)', qty: '1', role: 'CMOS-555 Taktgenerator (mit 100-kΩ-Poti & 1 µF)' },
   { name: 'Kondensator 100 nF', qty: '1/Chip', role: 'Entkopplung direkt zwischen VCC und GND' },
@@ -481,7 +483,7 @@ export const PARTS_COPY_TEXT = `6116 (DIP-24, schmal): 1
 74HC574N: 10
 74HC244N: 3
 74HC138N: 2
-74HC157N: 2
+74HC157N: 3
 74HC151N: 1
 74HC74N: 1
 74HC10N: 2
