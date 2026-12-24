@@ -170,12 +170,12 @@ export function decodeMnemonic(
     };
   }
 
-  // Untere 4 Bit von Register -> obere 4 Bit von Z: 001 0 1 zzz
+  // Vollständiges Register -> Z: 001 0 1 zzz
   if (bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1) {
     return {
-      mnemonic: `ZHI ${srcName}`,
+      mnemonic: `ZLOAD ${srcName}`,
       category: 'ZHI',
-      summary: `Register ${srcName} geht auf den Bus. Der zweite Umschalter (74HC157 HI) schreibt die unteren 4 Bit vom Bus in die oberen 4 Bit von Z; untere Hälfte von Z und Flags bleiben unverändert.`,
+      summary: `Register ${srcName} geht vollständig auf den Bus. Alle 8 Bit werden nach Z kopiert; das Quellregister und die Flags bleiben unverändert.`,
     };
   }
 
@@ -284,7 +284,7 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const nor1234: Bit = (bit1 | bit2 | bit3 | bit4) === 0 ? 1 : 0;
   const aluHit_n: Bit = (nor1234 & bit5) === 1 ? 0 : 1;
 
-  // Erkenner Konstante Low (11x00xxx) & High (10x00xxx) & Bus[3:0]->Z[7:4] (00101zzz)
+  // Erkenner Konstante Low (11x00xxx), High (10x00xxx) und vollständiges Busbyte->Z (00101zzz)
   const nor45: Bit = (bit4 | bit5) === 0 ? 1 : 0;
   const notBit2: Bit = bit2 === 0 ? 1 : 0;
   const constHit_n: Bit = (bit1 & bit2 & nor45) === 1 ? 0 : 1;
@@ -346,11 +346,11 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
 
   // 74HC157 Mux LO (before Z[3:0]) & 74HC157 Mux HI (before Z[7:4])
   const constVal = (bit3 << 3) | (bit6 << 2) | (bit7 << 1) | bit8;
-  const muxOut = muxS === 1 ? constVal : aluResult;
+  const muxOut = zHiBusHit_n === 0 ? (busValue & 0x0f) : muxS === 1 ? constVal : aluResult;
   const muxHiOut = muxHiS === 1 ? constVal : aluB;
 
   // Clock gating logic (OR with clock -> blocked during address byte!)
-  const zClkEnable_n: Bit = (aluHit_n & constHit_n) as Bit;
+  const zClkEnable_n: Bit = (aluHit_n & constHit_n & zHiBusHit_n) as Bit;
   const zHiClkEnable_n: Bit = (constHiHit_n & zHiBusHit_n) as Bit;
   const clkZ: Bit = (state.clock | zClkEnable_n) as Bit;
   const clkZHi: Bit = (state.clock | zHiClkEnable_n) as Bit;
@@ -500,18 +500,20 @@ export function stepRisingEdge(state: CpuState): {
     edgeParts.push(`${targetName} ← ${sig.busValue}`);
   }
 
-  // Z[3:0] register write via CLK Z_LO rising edge (ALU or KONST 11x00xxx)
+  // Z[3:0] register write via CLK Z_LO rising edge (ALU, KONST or full-byte ZLOAD)
   if (sig.zClkEnable_n === 0) {
     const srcDesc =
-      sig.muxS === 1
-        ? `Konstante LO ${sig.constVal}`
-        : `ALU ${ALU_OP_NAMES[sig.aluOp]} (${sig.aluA}, ${sig.aluB}) = ${sig.aluResult}`;
+      sig.zHiBusHit_n === 0
+        ? `Bus[3:0] von ${sig.busSource} (${toBin(sig.busValue & 0x0f, 4)})`
+        : sig.muxS === 1
+          ? `Konstante LO ${sig.constVal}`
+          : `ALU ${ALU_OP_NAMES[sig.aluOp]} (${sig.aluA}, ${sig.aluB}) = ${sig.aluResult}`;
     beforeParts.push(`74HC157 S=${sig.muxS} → ${srcDesc}`);
     nextZ = (nextZ & 0xf0) | (sig.muxOut & 0x0f);
     edgeParts.push(`Z[3:0] ← ${toBin(sig.muxOut & 0x0f, 4)} (Z=${nextZ})`);
   }
 
-  // Z[7:4] register write via CLK Z_HI rising edge (KONSTH 10x00xxx or ZHI 00101zzz)
+  // Z[7:4] register write via CLK Z_HI rising edge (KONSTH 10x00xxx or full-byte ZLOAD 00101zzz)
   if (sig.zHiClkEnable_n === 0) {
     const srcDesc =
       sig.muxHiS === 1
@@ -653,7 +655,7 @@ export function assembleProgram(source: string): AssembleResult {
         }
         const src = parseRegIndex(parts[1]);
         byte = 0b00001000 | src;
-      } else if (op === 'ZHI' || op === 'BUS2ZH' || op === 'MOVZH') {
+      } else if (op === 'ZLOAD' || op === 'ZHI' || op === 'BUS2ZH' || op === 'MOVZH') {
         if (parts.length !== 2) {
           throw new Error(`Erwartet: ZHI <Quelle> (z. B. ZHI A)`);
         }
