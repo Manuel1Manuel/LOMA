@@ -373,11 +373,20 @@ export interface ExplanationSection {
 
 export const EXPLANATION_SECTIONS: ExplanationSection[] = [
   {
+    title: 'Befehle ZLH und ZLL: direkt nach Z[3:0]',
+    signal: '011 01 zzz (obere 4 Bit) · 100 01 zzz (untere 4 Bit)',
+    paragraphs: [
+      'Ein weiterer 74HC157 vor dem Konstanten-Umschalter LO wählt ALU-Ergebnis (A) oder direkt den Ausgang des ersten Umschalters (B). Register A und G sowie die Flags werden nicht gebraucht.',
+      'S des ersten Umschalters: NOR4(Bit 1, NOT Bit 2, Bit 4, GND) mit Bit 5 (NAND, NOT). /ZHH = NAND(S, NOT Bit 3), /ZLH = NAND(S, Bit 3), /ZLL = NAND(NOR4(NOT Bit 1, Bit 2, Bit 3, Bit 4), Bit 5).',
+      'S des neuen Umschalters = NOT(/ZLH UND /ZLL). /ZLH und /ZLL gehen zusätzlich per UND in die Taktfreigabe von Z[3:0].',
+    ],
+  },
+  {
     title: 'Befehl ZHH: obere 4 Bit nach Z[7:4]',
     signal: '010 01 zzz',
     paragraphs: [
       'Das Register zzz liegt auf dem Datenbus. Ein zusätzlicher 74HC157 vor dem ALU-Eingang B gibt dann die oberen statt der unteren 4 Bus-Bits weiter (A = Bus 0–3, B = Bus 4–7, /E an GND).',
-      'Erkennung mit freien Gattern: NOR4(Bit 1, NOT Bit 2, Bit 3, Bit 4), dann NAND mit Bit 5 ergibt /ZHH. NOT /ZHH steuert S. /ZHH geht zusätzlich per UND in die Taktfreigabe von Z[7:4].',
+      '/ZHH geht per UND in die Taktfreigabe von Z[7:4]. Die Erkennung steht im Abschnitt zu ZLH und ZLL.',
       'Z[3:0], Carry und Zero bleiben unverändert.',
     ],
   },
@@ -473,15 +482,15 @@ export const PARTS_LIST = [
   { name: '74HC574N', qty: '10', role: '8 Register (A–H), Zwischenregister Z (+ Reserve)' },
   { name: '74HC244N', qty: '3', role: 'Buffer für Register A, G sowie rohe RAM-Adresse (Jump) zum Bus' },
   { name: '74HC138N', qty: '2+', role: 'Input-Decoder und Output-Decoder (plus Reserve)' },
-  { name: '74HC157N', qty: '4', role: 'LO-Quelle (ALU/Bus[3:0]), LO-Final (Quelle/Konstante), HI (Umschalter-Ausgang/Konstante) und Wahl Bus[3:0]/Bus[7:4] für ZHH' },
+  { name: '74HC157N', qty: '5', role: 'LO-Quelle (ALU/Bus[3:0]), LO-Final (Quelle/Konstante), HI (Umschalter-Ausgang/Konstante) Wahl Bus[3:0]/Bus[7:4] und ALU/direkt (ZLH, ZLL)' },
   { name: '74HC151N', qty: '1', role: '8:1-Wähler für Sprungbedingungen (JMP, JZ, JC)' },
   { name: '74HC74N', qty: '1', role: '2 D-Flip-Flops (Carry-Flag & Zero-Flag)' },
   { name: '74HC10N', qty: '2', role: '3-fach-NAND (Konst LO/HI & ZLOAD-Erkenner)' },
-  { name: '74HC4002N', qty: '2', role: '4-fach-NOR (Zero, Z→Bus, ALU-Erkenner)' },
+  { name: '74HC4002N', qty: '3', role: '4-fach-NOR (Zero, Z→Bus, ALU-Erkenner)' },
   { name: '74HC32N', qty: '1', role: '4× OR-Gatter (CLK Z_LO, CLK Z_HI, CLK Flags)' },
-  { name: '74HC08N', qty: '3', role: 'AND-Gatter (8× Befehlsbus-Sperre + 3× Z-Taktfreigabe)' },
-  { name: '74HC00N', qty: '1', role: '4× NAND-Gatter (Z→Bus, ALU-Erkenner)' },
-  { name: '74HC04N', qty: '1', role: '6× NOT-Gatter (S_LO, S_HI, S_BUS, NOT Bit 2, NOT A)' },
+  { name: '74HC08N', qty: '4', role: 'AND-Gatter (8× Befehlsbus-Sperre + 3× Z-Taktfreigabe)' },
+  { name: '74HC00N', qty: '2', role: '4× NAND-Gatter (Z→Bus, ALU-Erkenner)' },
+  { name: '74HC04N', qty: '2', role: '6× NOT-Gatter (S_LO, S_HI, S_BUS, NOT Bit 2, NOT A)' },
   { name: '74HC14N', qty: '1', role: 'Schmitt-Trigger zum Entprellen des Takt-Tasters' },
   { name: 'TLC555CP (od. LMC555CN)', qty: '1', role: 'CMOS-555 Taktgenerator (mit 100-kΩ-Poti & 1 µF)' },
   { name: 'Kondensator 100 nF', qty: '1/Chip', role: 'Entkopplung direkt zwischen VCC und GND' },
@@ -492,15 +501,15 @@ export const PARTS_COPY_TEXT = `6116 (DIP-24, schmal): 1
 74HC574N: 10
 74HC244N: 3
 74HC138N: 2
-74HC157N: 4
+74HC157N: 5
 74HC151N: 1
 74HC74N: 1
 74HC10N: 2
-74HC4002N: 2
+74HC4002N: 3
 74HC32N: 1
-74HC08N: 3
-74HC00N: 1
-74HC04N: 1
+74HC08N: 4
+74HC00N: 2
+74HC04N: 2
 74HC14N: 1
 TLC555CP (oder LMC555CN): 1
 Kondensator 100 nF: je Chip 1 + 1 für Taster`;
