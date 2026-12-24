@@ -136,19 +136,77 @@ export default function App() {
     ]);
   }, []);
 
-  // Auto-clock loop when Play is active: alternates CLK 0 (prepare) and rising edge (CLK 1).
+  // Auto-clock loop: execute all due clock phases in one animation frame,
+  // then publish one React update instead of re-rendering for every phase.
   useEffect(() => {
     if (!isPlaying) return;
-    const id = window.setInterval(() => {
-      const current = cpuRef.current;
-      if (current.clock === 1) {
-        setCpu((prev) => ({ ...prev, clock: 0 }));
-      } else {
-        executeRisingEdge(current);
+
+    let frameId = 0;
+    let lastTime = performance.now();
+    let phaseAccumulator = 0;
+    const phasesPerSecond = stepsPerSecond * 2;
+
+    const frame = (now: number) => {
+      const elapsed = Math.max(0, now - lastTime);
+      lastTime = now;
+      phaseAccumulator += (elapsed * phasesPerSecond) / 1000;
+
+      let current = cpuRef.current;
+      let changed = false;
+      let edgeCount = 0;
+      let newestBanner: string | null = null;
+      let newestExecuted: ExecutedEntry | null = null;
+      const newEntries: LogEntry[] = [];
+
+      // A rising edge is one CPU step; the other phase returns CLK to LOW.
+      // The cap prevents a delayed/background tab from locking up the UI.
+      let phases = Math.min(1000, Math.floor(phaseAccumulator));
+      phaseAccumulator -= phases;
+
+      while (phases > 0) {
+        if (current.clock === 1) {
+          current = { ...current, clock: 0 };
+        } else {
+          const res = stepRisingEdge(current);
+          newestBanner = res.onEdge;
+          newestExecuted = {
+            pc: current.pc,
+            byte: res.signalsBefore.instruction,
+            mnemonic: res.signalsBefore.mnemonic,
+          };
+          newEntries.push({
+            tick: res.nextState.tickCount,
+            pcBefore: current.pc,
+            pcAfter: res.nextState.pc,
+            instruction: res.signalsBefore.instruction,
+            mnemonic: res.signalsBefore.mnemonic,
+            beforeEdge: res.beforeEdge,
+            onEdge: res.onEdge,
+          });
+          current = res.nextState;
+          edgeCount += 1;
+        }
+        changed = true;
+        phases -= 1;
       }
-    }, Math.max(5, 1000 / (stepsPerSecond * 2)));
-    return () => window.clearInterval(id);
-  }, [isPlaying, executeRisingEdge, stepsPerSecond]);
+
+      if (changed) {
+        cpuRef.current = current;
+        setCpu(current);
+      }
+      if (edgeCount > 0) {
+        setEdgeFlashKey((value) => value + edgeCount);
+        setLastEdgeBanner(newestBanner);
+        setLastExecuted(newestExecuted);
+        setLog((previous) => [...newEntries.reverse(), ...previous].slice(0, 50));
+      }
+
+      frameId = window.requestAnimationFrame(frame);
+    };
+
+    frameId = window.requestAnimationFrame(frame);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isPlaying, stepsPerSecond]);
 
   const handleRisingEdge = useCallback(() => {
     setIsPlaying(false);
