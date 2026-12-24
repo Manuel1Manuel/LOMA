@@ -1343,6 +1343,7 @@ export function SchematicSvg({
           {minimal ? `R:${toBin(signals.aluResult, 4)}` : `R0–3 (${signals.aluResult})`}
         </text>
 
+        {/* Erkenner ZHH 010 01: NOR4(B1, NOT B2, B3, B4) -> NAND mit B5 -> /ZHH; NOT /ZHH -> S */}
         <g data-node="true" onClick={(e) => { e.stopPropagation(); setSelectedWireId(null); onSelect('mux157'); }} className="cursor-pointer">
           <rect x="1384" y="66" width="190" height="46" rx="6" fill={signals.zhhHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={signals.zhhHit_n === 0 ? COLORS.bus : '#94A3B8'} />
           <text x="1479" y="80" textAnchor="middle" fontSize="8.8" fontWeight="700" fill="#1E293B">Erkenner 01001 (ZHH)</text>
