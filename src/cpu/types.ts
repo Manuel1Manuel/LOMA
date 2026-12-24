@@ -99,20 +99,18 @@ export interface EvaluatedSignals {
   notBit2: Bit; // NOT(bit2)
   constHit_n: Bit; // NAND3(bit1, bit2, nor45) -> Low on 11x00xxx (Z low nibble)
   constHiHit_n: Bit; // NAND3(bit1, !bit2, nor45) -> Low on 10x00xxx (Z high nibble)
-  zLoadHit_n: Bit; // Low on 00101zzz; copies Bus[7:0] to both Z nibbles
-  muxS: Bit; // NOT(constHit_n) -> selects LO constant in the final LO mux
-  muxHiS: Bit; // NOT(constHiHit_n) -> selects HI constant (0=Bus[7:4], 1=KONSTH)
-  muxLoBusS: Bit; // NOT(zLoadHit_n) -> selects Bus[3:0] instead of ALU for ZLOAD
+  zHiBusHit_n: Bit; // Low on 00101zzz (copies Bus[3:0] -> Z[7:4])
+  muxS: Bit; // NOT(constHit_n) -> High on 11x00xxx -> 74HC157 LO S pin
+  muxHiS: Bit; // NOT(constHiHit_n) -> High on 10x00xxx -> 74HC157 HI S pin (0=Bus[3:0], 1=KONSTH)
 
   // 74HC157 Muxes before Z (low nibble + high nibble)
   constVal: number; // (bit3, bit6, bit7, bit8) -> 0..15
-  muxLoSourceOut: number; // 0..15 -> ALU or Bus[3:0] before the final LO mux
-  muxOut: number; // 0..15 -> D0..D3 of Z after source/constant selection
-  muxHiOut: number; // 0..15 -> Bus[7:4] or KONSTH -> D4..D7 of Z
+  muxOut: number; // 0..15 -> D0..D3 of Z
+  muxHiOut: number; // 0..15 -> D4..D7 of Z
 
   // Clock gating logic
-  zClkEnable_n: Bit; // Enables Z[3:0] for ALU, KONST and full-byte ZLOAD
-  zHiClkEnable_n: Bit; // Enables Z[7:4] for KONSTH and full-byte ZLOAD
+  zClkEnable_n: Bit; // AND(aluHit_n, constHit_n) -> enables Z[3:0]
+  zHiClkEnable_n: Bit; // AND(constHiHit_n, zHiBusHit_n) -> enables Z[7:4]
   clkZ: Bit; // OR(clock, zClkEnable_n) -> CLK of Z[3:0]
   clkZHi: Bit; // OR(clock, zHiClkEnable_n) -> CLK of Z[7:4]
   clkFlags: Bit; // OR(clock, aluHit_n) -> CLK of Carry-FF & Zero-FF
@@ -129,7 +127,7 @@ export interface EvaluatedSignals {
 
   // Decoded summary
   mnemonic: string;
-  category: 'MOV' | 'ALU' | 'Z2REG' | 'CONST' | 'ZLOAD' | 'JMP' | 'JZ' | 'JC' | 'ADDR' | 'NOP';
+  category: 'MOV' | 'ALU' | 'Z2REG' | 'CONST' | 'ZHI' | 'JMP' | 'JZ' | 'JC' | 'ADDR' | 'NOP';
   summary: string;
 }
 
