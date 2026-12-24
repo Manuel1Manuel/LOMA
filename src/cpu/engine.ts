@@ -174,7 +174,7 @@ export function decodeMnemonic(
   if (bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1) {
     return {
       mnemonic: `ZLOAD ${srcName}`,
-      category: 'ZHI',
+      category: 'ZLOAD',
       summary: `Register ${srcName} geht vollständig auf den Bus. Alle 8 Bit werden nach Z kopiert; das Quellregister und die Flags bleiben unverändert.`,
     };
   }
@@ -289,10 +289,11 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const notBit2: Bit = bit2 === 0 ? 1 : 0;
   const constHit_n: Bit = (bit1 & bit2 & nor45) === 1 ? 0 : 1;
   const constHiHit_n: Bit = (bit1 & notBit2 & nor45) === 1 ? 0 : 1;
-  const zHiBusHit_n: Bit =
+  const zLoadHit_n: Bit =
     bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1 ? 0 : 1;
   const muxS: Bit = constHit_n === 0 ? 1 : 0;
   const muxHiS: Bit = constHiHit_n === 0 ? 1 : 0;
+  const muxLoBusS: Bit = zLoadHit_n === 0 ? 1 : 0;
 
   // Jump logic (001 000 xx = Jump Next 2-Byte, 001 001 00 = JMP H)
   const isJmpPrefix = bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 0;
@@ -344,14 +345,16 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const { result: aluResult, cout: aluCout } = computeAlu(aluA, aluB, aluOp, aluCin);
   const aluZeroNow: Bit = aluResult === 0 ? 1 : 0;
 
-  // 74HC157 Mux LO (before Z[3:0]) & 74HC157 Mux HI (before Z[7:4])
+  // 74HC157 LO-Quelle selects ALU or Bus[3:0]; LO-Final selects that value or CONST.
+  // The HI mux selects Bus[7:4] or CONSTH.
   const constVal = (bit3 << 3) | (bit6 << 2) | (bit7 << 1) | bit8;
-  const muxOut = zHiBusHit_n === 0 ? (busValue & 0x0f) : muxS === 1 ? constVal : aluResult;
-  const muxHiOut = muxHiS === 1 ? constVal : aluB;
+  const muxLoSourceOut = muxLoBusS === 1 ? (busValue & 0x0f) : aluResult;
+  const muxOut = muxS === 1 ? constVal : muxLoSourceOut;
+  const muxHiOut = muxHiS === 1 ? constVal : ((busValue >>> 4) & 0x0f);
 
-  // Clock gating logic (OR with clock -> blocked during address byte!)
-  const zClkEnable_n: Bit = (aluHit_n & constHit_n & zHiBusHit_n) as Bit;
-  const zHiClkEnable_n: Bit = (constHiHit_n & zHiBusHit_n) as Bit;
+  // Both Z nibble clocks are enabled together for a complete-byte ZLOAD.
+  const zClkEnable_n: Bit = (aluHit_n & constHit_n & zLoadHit_n) as Bit;
+  const zHiClkEnable_n: Bit = (constHiHit_n & zLoadHit_n) as Bit;
   const clkZ: Bit = (state.clock | zClkEnable_n) as Bit;
   const clkZHi: Bit = (state.clock | zHiClkEnable_n) as Bit;
   const clkFlags: Bit = (state.clock | aluHit_n) as Bit;
@@ -407,10 +410,12 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
     notBit2,
     constHit_n,
     constHiHit_n,
-    zHiBusHit_n,
+    zLoadHit_n,
     muxS,
     muxHiS,
+    muxLoBusS,
     constVal,
+    muxLoSourceOut,
     muxOut,
     muxHiOut,
     zClkEnable_n,
@@ -503,7 +508,7 @@ export function stepRisingEdge(state: CpuState): {
   // Z[3:0] register write via CLK Z_LO rising edge (ALU, KONST or full-byte ZLOAD)
   if (sig.zClkEnable_n === 0) {
     const srcDesc =
-      sig.zHiBusHit_n === 0
+      sig.zLoadHit_n === 0
         ? `Bus[3:0] von ${sig.busSource} (${toBin(sig.busValue & 0x0f, 4)})`
         : sig.muxS === 1
           ? `Konstante LO ${sig.constVal}`
@@ -518,7 +523,7 @@ export function stepRisingEdge(state: CpuState): {
     const srcDesc =
       sig.muxHiS === 1
         ? `Konstante HI ${sig.constVal} (${toBin(sig.constVal, 4)})`
-        : `Bus[3:0] von ${sig.busSource} (${toBin(sig.aluB, 4)})`;
+        : `Bus[7:4] von ${sig.busSource} (${toBin((sig.busValue >>> 4) & 0x0f, 4)})`;
     beforeParts.push(`74HC157 HI S=${sig.muxHiS} → ${srcDesc}`);
     nextZ = ((sig.muxHiOut & 0x0f) << 4) | (nextZ & 0x0f);
     edgeParts.push(`Z[7:4] ← ${toBin(sig.muxHiOut & 0x0f, 4)} (Z=${nextZ})`);
@@ -657,7 +662,7 @@ export function assembleProgram(source: string): AssembleResult {
         byte = 0b00001000 | src;
       } else if (op === 'ZLOAD' || op === 'ZHI' || op === 'BUS2ZH' || op === 'MOVZH') {
         if (parts.length !== 2) {
-          throw new Error(`Erwartet: ZHI <Quelle> (z. B. ZHI A)`);
+          throw new Error(`Erwartet: ZLOAD <Quelle> (z. B. ZLOAD A)`);
         }
         const src = parseRegIndex(parts[1]);
         byte = 0b00101000 | src;
