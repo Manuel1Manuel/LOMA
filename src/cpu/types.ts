@@ -109,8 +109,8 @@ export interface EvaluatedSignals {
   muxHiOut: number; // 0..15 -> D4..D7 of Z
 
   // Clock gating logic
-  zClkEnable_n: Bit; // AND(aluHit_n, constHit_n) -> enables Z[3:0]
-  zHiClkEnable_n: Bit; // AND(constHiHit_n, zHiBusHit_n) -> enables Z[7:4]
+  zClkEnable_n: Bit; // Enables Z[3:0] for ALU, KONST and full-byte ZLOAD
+  zHiClkEnable_n: Bit; // Enables Z[7:4] for KONSTH and full-byte ZLOAD
   clkZ: Bit; // OR(clock, zClkEnable_n) -> CLK of Z[3:0]
   clkZHi: Bit; // OR(clock, zHiClkEnable_n) -> CLK of Z[7:4]
   clkFlags: Bit; // OR(clock, aluHit_n) -> CLK of Carry-FF & Zero-FF
