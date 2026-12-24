@@ -131,7 +131,7 @@ function describeWire(id: string, state: CpuState, s: EvaluatedSignals): WireDet
   }
   if (id === 'z-to-bus') {
     const on = s.zOe_n === 0;
-    return { id, title: 'Zwischenregister Z → Datenbus', fn: 'Gibt den gespeicherten 8-Bit-Wert aus Z (High-Nibble 10x00 + Low-Nibble ALU/11x00) auf den Datenbus aus, wenn /OE=0.', bits: 8, value: on ? `${binSpaced8(state.zReg)} (${state.zReg})` : `Hi-Z (Z=${binSpaced8(state.zReg)})`, stateLabel: lowActiveState(s.zOe_n), stateTone: lowActiveTone(s.zOe_n), color: COLORS.bus };
+    return { id, title: 'Zwischenregister Z → Datenbus', fn: 'Gibt den gespeicherten 8-Bit-Wert aus Z (vollständiges Byte aus ALU/Konstanten oder per ZLOAD) auf den Datenbus aus, wenn /OE=0.', bits: 8, value: on ? `${binSpaced8(state.zReg)} (${state.zReg})` : `Hi-Z (Z=${binSpaced8(state.zReg)})`, stateLabel: lowActiveState(s.zOe_n), stateTone: lowActiveTone(s.zOe_n), color: COLORS.bus };
   }
   if (id === 'addr-gate') {
     const rawBin = binSpaced8(s.instruction);
@@ -315,8 +315,8 @@ function describeWire(id: string, state: CpuState, s: EvaluatedSignals): WireDet
   if (id === 'g-to-alu') {
     return { id, title: 'Register G (Bit 0–2) → ALU OP0–OP2', fn: 'Wählt dauerhaft die Rechenoperation der ALU aus (z. B. ADD, SUB, AND, OR, XOR).', bits: 3, value: `${toBin(s.aluOp, 3)} (${ALU_OP_NAMES[s.aluOp]})`, stateLabel: 'dauerhaft verbunden', stateTone: 'on', color: COLORS.alu };
   }
-  if (id === 'alu-to-157') {
-    return { id, title: 'ALU Ergebnis (R0–R3) → 74HC157 InA', fn: 'Leitet das 4-Bit-Rechenergebnis der ALU an den Eingang A des Umschalters vor Register Z.', bits: 4, value: `${toBin(s.aluResult, 4)} (${s.aluResult})`, stateLabel: s.muxS === 0 ? 'ausgewählt (Sel=0)' : 'nicht gewählt (Sel=1)', stateTone: s.muxS === 0 ? 'on' : 'off', color: COLORS.alu };
+  if (id === 'alu-to-157-lo-src') {
+    return { id, title: 'ALU Ergebnis (R0–R3) → 74HC157 InA', fn: 'Leitet das 4-Bit-Rechenergebnis der ALU an den Eingang A des Umschalters vor Register Z.', bits: 4, value: `${toBin(s.aluResult, 4)} (${s.aluResult})`, stateLabel: s.muxLoBusS === 0 ? 'ausgewählt (S_BUS=0)' : 'nicht gewählt (S_BUS=1)', stateTone: s.muxS === 0 ? 'on' : 'off', color: COLORS.alu };
   }
   if (id === 'alu-to-zero-nor') {
     return { id, title: 'ALU Ergebnis (R0–R3) → Zero-NOR4', fn: 'Vier Leitungen (4×): Prüft, ob alle 4 Ergebnis-Bits der ALU gleich 0 sind.', bits: 4, value: `${toBin(s.aluResult, 4)} (${s.aluResult})`, stateLabel: s.aluZeroNow === 1 ? 'Alle 0 → Zero=1' : 'nicht 0 → Zero=0', stateTone: s.aluZeroNow === 1 ? 'on' : 'off', color: COLORS.zero };
@@ -357,7 +357,7 @@ function describeWire(id: string, state: CpuState, s: EvaluatedSignals): WireDet
     const weights = [8, 4, 2, 1];
     const r = railMap[idx];
     const b = s.bits[r];
-    return { id, title: `Konstante Bit ${weights[idx]} (von Bit ${r + 1}) → 74HC157 LO & HI`, fn: `Trägt das Bit mit Wertigkeit ${weights[idx]} der 4-Bit-Konstanten (${toBin(s.constVal, 4)} = ${s.constVal}) in Eingang B beider Umschalter (LO und HI).`, bits: 1, value: `${b}`, stateLabel: bitState(b), stateTone: bitTone(b), color: COLORS.constWire };
+    return { id, title: `Konstante Bit ${weights[idx]} (von Bit ${r + 1}) → LO-Final & HI`, fn: `Trägt das Bit mit Wertigkeit ${weights[idx]} der 4-Bit-Konstanten (${toBin(s.constVal, 4)} = ${s.constVal}) in Eingang B der Konstanten-Multiplexer LO-Final und HI.`, bits: 1, value: `${b}`, stateLabel: bitState(b), stateTone: bitTone(b), color: COLORS.constWire };
   }
   if (id === 'jmp-s-0') {
     return { id, title: 'Bit 7 → 4:1-Mux Auswahl S1 (Sprung-Typ)', fn: `Bit 7–8 (${toBin(s.jmpCondSel, 2)}) wählen den Sprung: 00=frei, 01=JZ, 10=JC, 11=JMP next.`, bits: 1, value: `${s.bit7}`, stateLabel: bitState(s.bit7), stateTone: bitTone(s.bit7), color: COLORS.bit7 };
@@ -1391,7 +1391,7 @@ export function SchematicSvg({
 
         {/* LO-Finalmux -> Z D0-D3 */}
         <Wire id="mux157-to-z" onPick={handlePickWire} selected={selectedWireId === 'mux157-to-z'} d="M 1554 182 L 1616 182" color={signals.muxS === 1 ? COLORS.constWire : signals.muxLoBusS === 1 ? COLORS.bus : COLORS.alu} width={2.8} active={signals.zClkEnable_n === 0} opacity={groupOpacity(filter, ['alu', 'bus', 'const'])} />
-        <text x="1585" y="174" textAnchor="middle" fontSize="9" fontWeight="600" fill={signals.muxS === 1 ? COLORS.constWire : COLORS.alu} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['alu', 'const']) }}>
+        <text x="1585" y="174" textAnchor="middle" fontSize="9" fontWeight="600" fill={signals.muxS === 1 ? COLORS.constWire : COLORS.alu} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['alu', 'bus', 'const']) }}>
           {minimal ? toBin(signals.muxOut, 4) : `${signals.muxOut}`}
         </text>
 
@@ -1401,7 +1401,7 @@ export function SchematicSvg({
           {minimal ? toBin(signals.muxHiOut, 4) : `${signals.muxHiOut}`}
         </text>
 
-        {/* 4-bit Constant wires (Bit 3, 6, 7, 8) feeding BOTH 74HC157 LO and 74HC157 HI */}
+        {/* 4-bit Constant wires (Bit 3, 6, 7, 8) feed LO-Final and HI; the source mux has no constant input. */}
         {[
           { rail: 2, yLo: 184, yHi: 310, dx: 0 },
           { rail: 5, yLo: 190, yHi: 316, dx: 8 },
@@ -1419,7 +1419,7 @@ export function SchematicSvg({
             </g>
           );
         })}
-        <text x="1438" y="360" textAnchor="middle" fontSize="7.8" fontWeight="600" fill={COLORS.constWire} style={{ fontFamily: 'var(--font-mono)', opacity: opConst }}>
+        <text x="1428" y="354" textAnchor="end" fontSize="7.8" fontWeight="600" fill={COLORS.constWire} style={{ fontFamily: 'var(--font-mono)', opacity: opConst }}>
           {minimal ? toBin(signals.constVal, 4) : `B3,6,7,8 (${signals.constVal})`}
         </text>
 
@@ -1935,7 +1935,7 @@ export function SchematicSvg({
           <text x="949" y="1008" textAnchor="middle" fontSize="7.8" fill={(signals.bit1 | signals.bit2 | signals.bit4) === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{minimal ? `${(signals.bit1 | signals.bit2 | signals.bit4) === 0 ? 1 : 0}` : 'B1,2,4=0'}</text>
           <GateSymbol type="NAND" x={1004} y={976} w={44} h={36} active={signals.zLoadHit_n === 1} activeColor={COLORS.bus} label="NAND3" />
           <text x="1026" y="1028" textAnchor="middle" fontSize="8.8" fontWeight="700" fill={signals.zLoadHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>/ZLOAD={signals.zLoadHit_n}</text>
-          {!minimal && <text x="854" y="1042" fontSize="8.2" fill="#475569" style={{ fontFamily: 'var(--font-mono)' }}>Bus[3:0] → Z[7:4] (00101 zzz)</text>}
+          {!minimal && <text x="854" y="1042" fontSize="8.2" fill="#475569" style={{ fontFamily: 'var(--font-mono)' }}>Bus[7:0] → Z[7:0] · beide Takte</text>}
         </g>
 
         {/* Foreground Group C: Takt-Logik */}
