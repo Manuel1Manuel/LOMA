@@ -1351,6 +1351,7 @@ export function SchematicSvg({
           <text x="1479" y="105" textAnchor="middle" fontSize="8" fontWeight="700" fill={COLORS.bus} style={{ fontFamily: 'var(--font-mono)' }}>{`/ZHH=${signals.zhhHit_n} → S, UND HI`}</text>
         </g>
         <path d="M 1384 109 L 1342 109" fill="none" stroke={signals.zhhHit_n === 0 ? COLORS.bus : '#94A3B8'} strokeWidth="1.8" />
+        {/* Datenbus (untere 4 Bit) directly into 74HC157 HI InA (for 001 01 zzz -> ZHI) */}
         <Wire id="bus-to-157-hi" onPick={handlePickWire} selected={selectedWireId === 'bus-to-157-hi'} d="M 1278 138 L 1370 138 L 1370 290 L 1442 290" color={COLORS.bus} width={2.2} active={signals.zHiBusHit_n === 0 || signals.zhhHit_n === 0} halo opacity={groupOpacity(filter, ['bus', 'const'])} />
         <Dot x={1278} y={138} color={COLORS.bus} r={3.2} active={signals.zHiBusHit_n === 0 || signals.zhhHit_n === 0} opacity={groupOpacity(filter, ['bus', 'const'])} />
         <text x="1376" y="160" fontSize="8.4" fontWeight="600" fill={signals.zHiBusHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['bus', 'const']) }}>
