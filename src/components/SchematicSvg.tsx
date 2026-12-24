@@ -127,7 +127,7 @@ function describeWire(id: string, state: CpuState, s: EvaluatedSignals): WireDet
     return { id, title: `Register ${r} (Q0–Q7) → Datenbus`, fn: i === 7 ? 'Legt bei /OE=0 oder beim Sonder-Sprung JMP H (001 00100) den Inhalt von Register H auf den Datenbus.' : `Legt bei aktivem Ausgangs-Enable (/OE=0) den Inhalt von Register ${r} auf den Datenbus.`, bits: 8, value: active ? `${binSpaced8(state.regs[i])} (${state.regs[i]})` : 'Hi-Z (getrennt)', stateLabel: i === 7 && s.jmpHHit_n === 0 ? 'JMP H → Bus' : active ? 'Treibt Bus' : `gesperrt (Wert: ${binSpaced8(state.regs[i])})`, stateTone: active ? 'bus' : 'off', color: COLORS.bus };
   }
   if (id === 'bus-to-alu') {
-    return { id, title: 'Datenbus (Bit 0–3) → ALU Eingang B', fn: 'Die unteren 4 Bits des Datenbusses liegen immer als zweiter Operand B an der ALU an.', bits: 4, value: `${toBin(s.aluB, 4)} (${s.aluB})`, stateLabel: s.busDriven ? `vom Bus (${s.busSource})` : 'Hi-Z / 0', stateTone: s.busDriven ? 'bus' : 'off', color: COLORS.bus };
+    return { id, title: 'Datenbus → Umschalter → ALU Eingang B', fn: 'Der zusätzliche 74HC157 gibt die unteren 4 Bus-Bits weiter, beim Befehl 010 01 zzz (ZHH) die oberen 4 Bits.', bits: 4, value: `${toBin(s.aluB, 4)} (${s.aluB})`, stateLabel: s.zhhHit_n === 0 ? 'ZHH: obere 4 Bit' : s.busDriven ? `untere 4 Bit (${s.busSource})` : 'Hi-Z / 0', stateTone: s.busDriven ? 'bus' : 'off', color: COLORS.bus };
   }
   if (id === 'z-to-bus') {
     const on = s.zOe_n === 0;
@@ -1143,10 +1143,15 @@ export function SchematicSvg({
           );
         })}
 
-        <Wire id="bus-to-alu" onPick={handlePickWire} selected={selectedWireId === 'bus-to-alu'} d="M 1278 50 L 1278 148" color={COLORS.bus} width={2.8} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'alu'])} />
+        <Wire id="bus-to-alu" onPick={handlePickWire} selected={selectedWireId === 'bus-to-alu'} d="M 1278 50 L 1278 92 M 1278 126 L 1278 148" color={COLORS.bus} width={2.8} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'alu'])} />
+        <g data-node="true" onClick={(e) => { e.stopPropagation(); setSelectedWireId(null); onSelect('mux157'); }} className="cursor-pointer">
+          <rect x="1214" y="92" width="128" height="34" rx="6" fill={signals.zhhHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={boxStroke('mux157', signals.zhhHit_n === 0 ? COLORS.bus : '#94A3B8')} strokeWidth={boxSw('mux157')} />
+          <text x="1278" y="106" textAnchor="middle" fontSize="8.8" fontWeight="700" fill="#334155" style={{ fontFamily: 'var(--font-mono)' }}>74HC157 (WAHL)</text>
+          <text x="1278" y="119" textAnchor="middle" fontSize="8" fontWeight="600" fill={COLORS.bus} style={{ fontFamily: 'var(--font-mono)' }}>{signals.zhhHit_n === 0 ? 'S=1 · Bus 4–7' : 'S=0 · Bus 0–3'}</text>
+        </g>
         <Dot x={1278} y={50} color={COLORS.bus} r={3.4} opacity={groupOpacity(filter, ['bus', 'alu'])} />
-        <text x="1286" y="108" fontSize="9.5" fontWeight="600" fill={COLORS.bus} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['bus', 'alu']) }}>
-          {minimal ? toBin(signals.aluB, 4) : `Bus 0–3 (${signals.aluB})`}
+        <text x="1286" y="142" fontSize="9.5" fontWeight="600" fill={COLORS.bus} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['bus', 'alu']) }}>
+          {minimal ? toBin(signals.aluB, 4) : `B (${signals.aluB})`}
         </text>
 
         <Wire id="z-to-bus" onPick={handlePickWire} selected={selectedWireId === 'z-to-bus'} d="M 1690 50 L 1690 156" color={COLORS.bus} width={2.8} active={signals.zOe_n === 0} opacity={groupOpacity(filter, ['bus', 'alu'])} />
@@ -1337,11 +1342,17 @@ export function SchematicSvg({
           {minimal ? `R:${toBin(signals.aluResult, 4)}` : `R0–3 (${signals.aluResult})`}
         </text>
 
-        {/* Datenbus (untere 4 Bit) directly into 74HC157 HI InA (for 001 01 zzz -> ZHI) */}
-        <Wire id="bus-to-157-hi" onPick={handlePickWire} selected={selectedWireId === 'bus-to-157-hi'} d="M 1370 50 L 1370 290 L 1442 290" color={COLORS.bus} width={2.2} active={signals.zHiBusHit_n === 0} halo opacity={groupOpacity(filter, ['bus', 'const'])} />
-        <Dot x={1370} y={50} color={COLORS.bus} r={3.2} active={signals.zHiBusHit_n === 0} opacity={groupOpacity(filter, ['bus', 'const'])} />
-        <text x="1376" y="84" fontSize="8.4" fontWeight="600" fill={signals.zHiBusHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['bus', 'const']) }}>
-          {minimal ? toBin(signals.aluB, 4) : `Bus 0–3 → HI (${signals.aluB})`}
+        <g data-node="true" onClick={(e) => { e.stopPropagation(); setSelectedWireId(null); onSelect('mux157'); }} className="cursor-pointer">
+          <rect x="1384" y="66" width="190" height="46" rx="6" fill={signals.zhhHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={signals.zhhHit_n === 0 ? COLORS.bus : '#94A3B8'} />
+          <text x="1479" y="80" textAnchor="middle" fontSize="8.8" fontWeight="700" fill="#1E293B">Erkenner 01001 (ZHH)</text>
+          <text x="1479" y="93" textAnchor="middle" fontSize="7.4" fill="#475569" style={{ fontFamily: 'var(--font-mono)' }}>NOR4(B1,/B2,B3,B4) · NAND(B5) · NOT</text>
+          <text x="1479" y="105" textAnchor="middle" fontSize="8" fontWeight="700" fill={COLORS.bus} style={{ fontFamily: 'var(--font-mono)' }}>{`/ZHH=${signals.zhhHit_n} → S, UND HI`}</text>
+        </g>
+        <path d="M 1384 109 L 1342 109" fill="none" stroke={signals.zhhHit_n === 0 ? COLORS.bus : '#94A3B8'} strokeWidth="1.8" />
+        <Wire id="bus-to-157-hi" onPick={handlePickWire} selected={selectedWireId === 'bus-to-157-hi'} d="M 1278 138 L 1370 138 L 1370 290 L 1442 290" color={COLORS.bus} width={2.2} active={signals.zHiBusHit_n === 0 || signals.zhhHit_n === 0} halo opacity={groupOpacity(filter, ['bus', 'const'])} />
+        <Dot x={1278} y={138} color={COLORS.bus} r={3.2} active={signals.zHiBusHit_n === 0 || signals.zhhHit_n === 0} opacity={groupOpacity(filter, ['bus', 'const'])} />
+        <text x="1376" y="160" fontSize="8.4" fontWeight="600" fill={signals.zHiBusHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)', opacity: groupOpacity(filter, ['bus', 'const']) }}>
+          {minimal ? toBin(signals.aluB, 4) : `→ HI (${signals.aluB})`}
         </text>
 
         <Wire id="alu-to-zero-nor" onPick={handlePickWire} selected={selectedWireId === 'alu-to-zero-nor'} d="M 1384 210 L 1384 338 L 1226 338 L 1226 406 L 1244 406" color={COLORS.zero} width={1.9} active={signals.aluZeroNow === 1 || signals.aluHit_n === 0} halo opacity={groupOpacity(filter, ['alu', 'clock', 'jump'])} />
@@ -1695,10 +1706,10 @@ export function SchematicSvg({
 
         {/* 74HC157 Mux HI (obere 4 Bit von Z: Bus 0-3 vs. Konstante HI) */}
         <g data-node="true" onClick={(e) => { e.stopPropagation(); setSelectedWireId(null); onSelect('mux157'); }} className="cursor-pointer">
-          <rect x="1442" y="258" width="112" height="84" rx="8" fill={signals.muxHiS === 1 ? '#FFFBEB' : signals.zHiBusHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={boxStroke('mux157', signals.muxHiS === 1 ? COLORS.constHi : signals.zHiBusHit_n === 0 ? COLORS.bus : '#94A3B8')} strokeWidth={boxSw('mux157')} />
+          <rect x="1442" y="258" width="112" height="84" rx="8" fill={signals.muxHiS === 1 ? '#FFFBEB' : signals.zHiBusHit_n === 0 || signals.zhhHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={boxStroke('mux157', signals.muxHiS === 1 ? COLORS.constHi : signals.zHiBusHit_n === 0 ? COLORS.bus : '#94A3B8')} strokeWidth={boxSw('mux157')} />
           {!minimal && <text x="1498" y="250" textAnchor="middle" fontSize="9.8" fontWeight="700" fill="#1E293B">Umschalter HI</text>}
           <text x="1498" y="274" textAnchor="middle" fontSize="8.8" fontWeight="600" fill="#334155" style={{ fontFamily: 'var(--font-mono)' }}>{minimal ? '157 HI' : '74HC157 (HI)'}</text>
-          <text x="1449" y="294" fontSize="8.1" fontWeight={signals.muxHiS === 0 && signals.zHiBusHit_n === 0 ? '700' : '500'} fill={signals.zHiBusHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{minimal ? `A ${toBin(signals.aluB, 4)}` : `A: Bus (${signals.aluB})`}</text>
+          <text x="1449" y="294" fontSize="8.1" fontWeight={signals.muxHiS === 0 && signals.zHiBusHit_n === 0 ? '700' : '500'} fill={signals.zHiBusHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{minimal ? `A ${toBin(signals.aluB, 4)}` : `A: Wahl (${signals.aluB})`}</text>
           <text x="1449" y="319" fontSize="8.1" fontWeight={signals.muxHiS === 1 ? '700' : '500'} fill={signals.muxHiS === 1 ? COLORS.constHi : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{minimal ? `B ${toBin(signals.constVal, 4)}` : `B: KonstH (${signals.constVal})`}</text>
           <text x="1548" y="299" textAnchor="end" fontSize="7.4" fontWeight="700" fill="#475569" style={{ fontFamily: 'var(--font-mono)' }}>Y</text>
           <text x="1548" y="335" textAnchor="end" fontSize="7.4" fontWeight="700" fill={signals.muxHiS === 1 ? COLORS.constHi : COLORS.bus} style={{ fontFamily: 'var(--font-mono)' }}>{`S=${signals.muxHiS}`}</text>
@@ -1903,6 +1914,7 @@ export function SchematicSvg({
           <text x="949" y="1008" textAnchor="middle" fontSize="7.8" fill={(signals.bit1 | signals.bit2 | signals.bit4) === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{minimal ? `${(signals.bit1 | signals.bit2 | signals.bit4) === 0 ? 1 : 0}` : 'B1,2,4=0'}</text>
           <GateSymbol type="NAND" x={1004} y={976} w={44} h={36} active={signals.zHiBusHit_n === 1} activeColor={COLORS.bus} label="NAND3" />
           <text x="1026" y="1028" textAnchor="middle" fontSize="8.8" fontWeight="700" fill={signals.zHiBusHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>/ZHI={signals.zHiBusHit_n}</text>
+          <text x="1140" y="1044" textAnchor="middle" fontSize="8.8" fontWeight="700" fill={signals.zhhHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>UND mit /ZHH={signals.zhhHit_n}</text>
           {!minimal && <text x="854" y="1042" fontSize="8.2" fill="#475569" style={{ fontFamily: 'var(--font-mono)' }}>Bus[3:0] → Z[7:4] (00101 zzz)</text>}
         </g>
 
