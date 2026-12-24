@@ -267,8 +267,9 @@ function LivePinSummary({
     case 'mux157':
       rows = [
         ['Wahl: Bus[3:0] / Bus[7:4]', `${signals.busValue & 0x0f} / ${signals.busValue >>> 4}`],
-        ['S (ZHH) → Ausgang', `${signals.zhhHit_n === 0 ? 1 : 0} → ${signals.aluB}`],
-        ['LO: ALU / Konst', `${signals.aluResult} / ${signals.constVal}`],
+        ['S (ZHH/ZLH) → Ausgang', `${signals.selHiS} → ${signals.aluB}`],
+        ['S_DIR (ZLH/ZLL): ALU / direkt', `${signals.muxDirS}: ${signals.aluResult} / ${signals.aluB}`],
+        ['LO: Quelle / Konst', `${signals.muxDirS === 1 ? signals.aluB : signals.aluResult} / ${signals.constVal}`],
         ['S_LO → Z[3:0]', `${signals.muxS} → ${signals.muxOut}`],
         ['HI: Wahl / KonstH', `${signals.aluB} / ${signals.constVal}`],
         ['S_HI → Z[7:4]', `${signals.muxHiS} → ${signals.muxHiOut}`],
