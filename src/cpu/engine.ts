@@ -513,7 +513,7 @@ export function stepRisingEdge(state: CpuState): {
         : sig.muxS === 1
           ? `Konstante LO ${sig.constVal}`
           : `ALU ${ALU_OP_NAMES[sig.aluOp]} (${sig.aluA}, ${sig.aluB}) = ${sig.aluResult}`;
-    beforeParts.push(`74HC157 S=${sig.muxS} → ${srcDesc}`);
+    beforeParts.push(`74HC157 LO-Quelle S_BUS=${sig.muxLoBusS}, LO-Final S_LO=${sig.muxS} → ${srcDesc}`);
     nextZ = (nextZ & 0xf0) | (sig.muxOut & 0x0f);
     edgeParts.push(`Z[3:0] ← ${toBin(sig.muxOut & 0x0f, 4)} (Z=${nextZ})`);
   }
