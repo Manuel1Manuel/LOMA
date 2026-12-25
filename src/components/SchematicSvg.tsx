@@ -27,13 +27,13 @@ interface SchematicSvgProps {
   filter: SignalFilter;
   selectedId: ComponentId | null;
   onSelect: (id: ComponentId) => void;
+  onWeiter?: () => void;
   edgeFlashKey: number;
   zoom: number;
   onZoomChange: (z: number) => void;
   minimal?: boolean;
   fullscreen?: boolean;
   resetSignal?: number;
-  onWeiter?: () => void;
 }
 
 const BASE_W = 2320;
@@ -658,13 +658,13 @@ export function SchematicSvg({
   filter,
   selectedId,
   onSelect,
+  onWeiter,
   edgeFlashKey,
   zoom,
   onZoomChange,
   minimal = false,
   fullscreen = false,
   resetSignal = 0,
-  onWeiter,
 }: SchematicSvgProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // True SVG vector camera center in SVG viewBox units (zero CSS transform scaling -> always crisp Retina vectors!)
@@ -1047,11 +1047,6 @@ export function SchematicSvg({
   const boxSw = (id: ComponentId) => (isSelected(id) ? 2.6 : 1.4);
 
   const busLabel = signals.busDriven ? `${signals.busValue} (${signals.busSource})` : 'Hi-Z';
-  const systemClock = (state.clock | signals.haltHit) as Bit;
-  const outClock = (state.clock | signals.outHit_n) as Bit;
-  const outNorActive = signals.bit1 === 1 && signals.bit2 === 0 && signals.bit3 === 1 && signals.bit4 === 0;
-  const haltNorAActive = (signals.bit1 | signals.bit2 | signals.bit3 | signals.bit4) === 0;
-  const haltNorBActive = signals.bit5 === 0 && signals.bit6 === 0 && signals.bit7 === 0 && signals.bit8 === 1;
 
   const opBus = groupOpacity(filter, ['bus']);
   const opIO = groupOpacity(filter, ['io']);
@@ -1110,8 +1105,7 @@ export function SchematicSvg({
         )}
 
         {/* 1. DATENBUS */}
-        <Wire id="bus-trunk" onPick={handlePickWire} selected={selectedWireId === 'bus-trunk'} d="M 52 50 L 2180 50" color={COLORS.bus} width={4} active={signals.busDriven} opacity={opBus} />
-        <Wire id="bus-to-out-register" onPick={handlePickWire} selected={selectedWireId === 'bus-to-out-register'} d="M 2180 50 L 2180 674" color={COLORS.bus} width={2.8} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'io'])} />
+        <Wire id="bus-trunk" onPick={handlePickWire} selected={selectedWireId === 'bus-trunk'} d="M 52 50 L 1690 50" color={COLORS.bus} width={4} active={signals.busDriven} opacity={opBus} />
         <StateTag x={875} y={32} text={minimal ? (signals.busDriven ? toBin(signals.busValue, 8) : '--------') : `DATENBUS: ${busLabel}`} bg={signals.busDriven ? COLORS.bus : '#64748B'} opacity={opBus} />
 
         <Wire id="bus-to-pc" onPick={handlePickWire} selected={selectedWireId === 'bus-to-pc'} d="M 52 50 L 52 996 L 178 996" color={COLORS.bus} width={3.2} active={signals.pcLoad_n === 0} opacity={groupOpacity(filter, ['bus', 'jump'])} />
@@ -1294,8 +1288,8 @@ export function SchematicSvg({
             </g>
           );
         })}
-        <Wire id="clk-to-indec" onPick={handlePickWire} selected={selectedWireId === 'clk-to-indec'} d="M 152 1084 L 152 288 L 298 288" color={COLORS.clk} width={1.9} active={systemClock === 1} opacity={groupOpacity(filter, ['clock', 'io'])} />
-        <Dot x={152} y={1084} color={COLORS.clk} r={3} active={systemClock === 1} opacity={groupOpacity(filter, ['clock', 'io'])} />
+        <Wire id="clk-to-indec" onPick={handlePickWire} selected={selectedWireId === 'clk-to-indec'} d="M 152 1084 L 152 288 L 298 288" color={COLORS.clk} width={1.9} active={(state.clock | signals.haltHit) === 1} opacity={groupOpacity(filter, ['clock', 'io'])} />
+        <Dot x={152} y={1084} color={COLORS.clk} r={3} active={(state.clock | signals.haltHit) === 1} opacity={groupOpacity(filter, ['clock', 'io'])} />
 
         {REGISTER_NAMES.map((_, i) => {
           const yOut = 148 + i * 24;
@@ -1507,14 +1501,14 @@ export function SchematicSvg({
         <Wire id="zhi-hit-to-und" onPick={handlePickWire} selected={selectedWireId === 'zhi-hit-to-und'} d="M 1054 994 L 1118 994" color={COLORS.bus} width={1.9} active={signals.zHiBusHit_n === 1} opacity={groupOpacity(filter, ['control', 'const', 'bus', 'clock'])} />
 
         {/* --- BLOCK C WIRES --- */}
-        <Wire id="clk-trunk" onPick={handlePickWire} selected={selectedWireId === 'clk-trunk'} d="M 140 1084 L 1220 1084" color={COLORS.clk} width={2.2} active={systemClock === 1} opacity={opClk} />
-        <Wire id="clk-to-or-ff" onPick={handlePickWire} selected={selectedWireId === 'clk-to-or-ff'} d="M 1156 1084 L 1156 962 L 1168 962" color={COLORS.clk} width={2.0} active={systemClock === 1} opacity={opClk} />
-        <Dot x={1156} y={1084} color={COLORS.clk} r={3} active={systemClock === 1} opacity={opClk} />
-        <Wire id="clk-to-or-z" onPick={handlePickWire} selected={selectedWireId === 'clk-to-or-z'} d="M 1220 1084 L 1220 894 L 1228 894" color={COLORS.clk} width={2.0} active={systemClock === 1} halo opacity={opClk} />
-        <Wire id="clk-to-or-z-hi" onPick={handlePickWire} selected={selectedWireId === 'clk-to-or-z-hi'} d="M 1220 1022 L 1228 1022" color={COLORS.clk} width={2.0} active={systemClock === 1} opacity={opClk} />
-        <Dot x={1220} y={1022} color={COLORS.clk} r={2.8} active={systemClock === 1} opacity={opClk} />
-        <Wire id="clk-to-pc" onPick={handlePickWire} selected={selectedWireId === 'clk-to-pc'} d="M 178 1038 L 152 1038" color={COLORS.clk} width={1.9} active={systemClock === 1} opacity={opClk} />
-        <Dot x={152} y={1038} color={COLORS.clk} r={2.8} active={systemClock === 1} opacity={opClk} />
+        <Wire id="clk-trunk" onPick={handlePickWire} selected={selectedWireId === 'clk-trunk'} d="M 140 1084 L 1220 1084" color={COLORS.clk} width={2.2} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
+        <Wire id="clk-to-or-ff" onPick={handlePickWire} selected={selectedWireId === 'clk-to-or-ff'} d="M 1156 1084 L 1156 962 L 1168 962" color={COLORS.clk} width={2.0} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
+        <Dot x={1156} y={1084} color={COLORS.clk} r={3} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
+        <Wire id="clk-to-or-z" onPick={handlePickWire} selected={selectedWireId === 'clk-to-or-z'} d="M 1220 1084 L 1220 894 L 1228 894" color={COLORS.clk} width={2.0} active={(state.clock | signals.haltHit) === 1} halo opacity={opClk} />
+        <Wire id="clk-to-or-z-hi" onPick={handlePickWire} selected={selectedWireId === 'clk-to-or-z-hi'} d="M 1220 1022 L 1228 1022" color={COLORS.clk} width={2.0} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
+        <Dot x={1220} y={1022} color={COLORS.clk} r={2.8} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
+        <Wire id="clk-to-pc" onPick={handlePickWire} selected={selectedWireId === 'clk-to-pc'} d="M 178 1038 L 152 1038" color={COLORS.clk} width={1.9} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
+        <Dot x={152} y={1038} color={COLORS.clk} r={2.8} active={(state.clock | signals.haltHit) === 1} opacity={opClk} />
         <Wire id="und-to-or-z" onPick={handlePickWire} selected={selectedWireId === 'und-to-or-z'} d="M 1160 877 L 1228 877" color="#059669" width={2.0} active={signals.zClkEnable_n === 1} opacity={groupOpacity(filter, ['control', 'clock', 'alu', 'const'])} />
         <Wire id="und-hi-to-or-z" onPick={handlePickWire} selected={selectedWireId === 'und-hi-to-or-z'} d="M 1160 1006 L 1228 1006" color={COLORS.constHi} width={2.0} active={signals.zHiClkEnable_n === 1} opacity={groupOpacity(filter, ['control', 'clock', 'const', 'bus'])} />
         {/* Gated Flag Clock (CLK FF) strictly enters Carry-FF CLK (x=1344) and Zero-FF CLK (x=1492) */}
@@ -1811,6 +1805,107 @@ export function SchematicSvg({
           {!minimal && <text x="299" y="1042" textAnchor="middle" fontSize="8" fill="#64748B" style={{ fontFamily: 'var(--font-mono)' }}>Enable=+5V · /CLR=+5V</text>}
         </g>
 
+        {/* Ausgabe (OUT) und Anhalten (HALT): alle Gatter und Leitungen */}
+        {(() => {
+          const cmd = signals.isAddrByte ? 0 : signals.instruction;
+          const b = [7, 6, 5, 4, 3, 2, 1, 0].map((n) => (cmd >> n) & 1);
+          const outNor = !b[0] || b[1] || !b[2] || b[3] ? 0 : 1;
+          const haltA = b[0] | b[1] | b[2] | b[3] ? 0 : 1;
+          const haltB = b[4] | b[5] | b[6] | (b[7] ^ 1) ? 0 : 1;
+          const sys = state.clock | signals.haltHit;
+          const outClk = sys | signals.outHit_n;
+          const wire = (d: string, on: number, color: string = COLORS.bus) => (
+            <path d={d} fill="none" stroke={on ? color : '#94A3B8'} strokeWidth={on ? 2.4 : 1.4} />
+          );
+          const gate = (x: number, y: number, w: number, label: string, inv: boolean, out: number) => (
+            <g>
+              <rect x={x} y={y} width={w} height={30} rx={4} fill={out ? '#ECFDF5' : '#FFFFFF'} stroke="#475569" />
+              <text x={x + w / 2} y={y + 19} textAnchor="middle" fontSize="10" fontWeight="700" fill="#1E293B">{label}</text>
+              {inv && <circle cx={x + w / 2} cy={y + 34} r={4} fill="#FFFFFF" stroke="#475569" />}
+            </g>
+          );
+          const tap = (x: number, bit: number, endY: number) => (
+            <g>
+              {wire(`M ${x} ${RAIL_Y[bit]} L ${x} ${endY}`, b[bit])}
+              <circle cx={x} cy={RAIL_Y[bit]} r={3} fill={b[bit] ? COLORS.bus : '#94A3B8'} />
+            </g>
+          );
+          const inv = (x: number, on: number) => (
+            <g>
+              <path d={`M ${x - 7} 708 L ${x + 7} 708 L ${x} 720 Z`} fill="#FFFFFF" stroke="#475569" />
+              <circle cx={x} cy={723} r={3} fill="#FFFFFF" stroke="#475569" />
+              {wire(`M ${x} 726 L ${x} 760`, on)}
+            </g>
+          );
+          return (
+            <g>
+              {/* Datenbus -> Ausgaberegister -> 8 Leuchten */}
+              {wire('M 1690 50 L 2120 50 L 2120 170', signals.busDriven ? 1 : 0)}
+              <text x="2128" y="110" fontSize="10" fontWeight="700" fill={COLORS.bus}>D0–D7</text>
+              <rect x="2000" y="170" width="240" height="90" rx="8" fill={signals.outHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke="#475569" />
+              <text x="2120" y="198" textAnchor="middle" fontSize="11" fontWeight="700" fill="#1E293B">74HC574 Ausgaberegister</text>
+              <text x="2120" y="220" textAnchor="middle" fontSize="11" fill="#334155" style={{ fontFamily: 'var(--font-mono)' }}>{state.outReg.toString(2).padStart(8, '0')} = {state.outReg}</text>
+              <text x="2006" y="248" fontSize="9" fill="#334155">/OE</text>
+              <text x="2234" y="234" textAnchor="end" fontSize="9" fill="#334155">CLK</text>
+              {wire('M 2000 245 L 1975 245 L 1975 275', 0)}
+              <text x="1975" y="288" textAnchor="middle" fontSize="9" fill="#334155">GND</text>
+              {[7, 6, 5, 4, 3, 2, 1, 0].map((bit, i) => {
+                const on = (state.outReg >> bit) & 1;
+                const x = 2015 + i * 30;
+                return (
+                  <g key={bit}>
+                    {wire(`M ${x} 260 L ${x} 325`, on, '#DC2626')}
+                    <circle cx={x} cy={336} r={11} fill={on ? '#EF4444' : '#E2E8F0'} stroke="#64748B" />
+                    <text x={x} y={362} textAnchor="middle" fontSize="9" fill="#334155">Q{bit}</text>
+                  </g>
+                );
+              })}
+              <text x="2120" y="378" textAnchor="middle" fontSize="9" fill="#64748B">je LED mit 1 kΩ nach GND</text>
+
+              {/* Erkenner OUT 10101 */}
+              {tap(1870, 0, 708)}{inv(1870, b[0] ^ 1)}
+              {tap(1890, 1, 760)}
+              {tap(1910, 2, 708)}{inv(1910, b[2] ^ 1)}
+              {tap(1930, 3, 760)}
+              {gate(1860, 760, 80, 'NOR4', true, outNor)}
+              {wire('M 1900 798 L 1900 830', outNor)}
+              {tap(1960, 4, 830)}
+              {gate(1885, 830, 90, 'NAND', true, signals.outHit_n)}
+              {wire('M 1930 868 L 1930 920', signals.outHit_n)}
+              {wire('M 1220 1084 L 1995 1084 L 1995 900 L 1960 900 L 1960 920', sys, COLORS.clk)}
+              {gate(1900, 920, 80, 'ODER', false, outClk)}
+              {wire('M 1940 950 L 1940 985 L 2290 985 L 2290 231 L 2240 231', outClk, COLORS.clk)}
+              <text x="1860" y="1010" fontSize="10" fontWeight="700" fill="#334155">/OUT={signals.outHit_n}</text>
+
+              {/* Erkenner HALT 0000 0001 */}
+              {tap(2030, 0, 760)}{tap(2046, 1, 760)}{tap(2062, 2, 760)}{tap(2078, 3, 760)}
+              {gate(2020, 760, 68, 'NOR4', true, haltA)}
+              {tap(2112, 4, 760)}{tap(2128, 5, 760)}{tap(2144, 6, 760)}
+              {tap(2160, 7, 708)}{inv(2160, b[7] ^ 1)}
+              {gate(2102, 760, 68, 'NOR4', true, haltB)}
+              {wire('M 2054 798 L 2054 815 L 2075 815 L 2075 830', haltA)}
+              {wire('M 2136 798 L 2136 815 L 2115 815 L 2115 830', haltB)}
+              {gate(2060, 830, 70, 'UND', false, signals.haltHit)}
+              {wire('M 2095 860 L 2095 920', signals.haltHit, '#DC2626')}
+              <text x="2102" y="885" fontSize="10" fontWeight="700" fill="#B91C1C">HALT={signals.haltHit}</text>
+              <g className="cursor-pointer" onClick={(e) => { e.stopPropagation(); onWeiter?.(); }}>
+                <rect x="2180" y="875" width="90" height="34" rx="17" fill="#FEF3C7" stroke="#B45309" strokeWidth="1.5" />
+                <text x="2225" y="896" textAnchor="middle" fontSize="11" fontWeight="700" fill="#78350F">WEITER</text>
+              </g>
+              <text x="2225" y="924" textAnchor="middle" fontSize="8.5" fill="#64748B">Pull-up, gedrückt = 0</text>
+              {wire('M 2180 892 L 2135 892 L 2135 920', 1, '#B45309')}
+              {gate(2070, 920, 80, 'UND', false, signals.haltHit)}
+              {wire('M 2110 950 L 2110 1118 L 76 1118 L 76 1090 L 88 1090', signals.haltHit, '#DC2626')}
+
+              {/* Systemtakt = TAKT ODER HALT */}
+              {wire('M 40 1130 L 40 1078 L 88 1078', state.clock, COLORS.clk)}
+              <rect x="88" y="1070" width="44" height="28" rx="4" fill={sys ? '#ECFDF5' : '#FFFFFF'} stroke="#475569" />
+              <text x="110" y="1088" textAnchor="middle" fontSize="9" fontWeight="700" fill="#1E293B">ODER</text>
+              {wire('M 132 1084 L 140 1084', sys, COLORS.clk)}
+            </g>
+          );
+        })()}
+
         {/* Takt-Generator */}
         <rect x="20" y="1130" width="94" height="34" rx="6" fill={state.clock === 0 ? '#ECFDF5' : '#0F172A'} stroke="#0F172A" strokeWidth="1.5" />
         <text x="67" y="1152" textAnchor="middle" fontSize={minimal ? '12' : '10'} fontWeight="700" fill={state.clock === 0 ? '#065F46' : '#FFFFFF'} style={{ fontFamily: 'var(--font-mono)' }}>
@@ -1866,10 +1961,10 @@ export function SchematicSvg({
           <Wire id="jmp-and-cond" onPick={handlePickWire} selected={selectedWireId === 'jmp-and-cond'} d="M 646 862 L 654 862" color={COLORS.jump} width={1.9} active={signals.jmpNextHit_n === 0 && signals.jmpCondY === 1} opacity={opJump} />
 
           {/* 3) Real CLK wire from clk-trunk into BOTH FF J and FF A */}
-          <Wire id="clk-to-addr-ff" onPick={handlePickWire} selected={selectedWireId === 'clk-to-addr-ff'} d="M 486 1084 L 486 910 L 763 910 L 763 902" color={COLORS.clk} width={1.8} active={systemClock === 1} halo opacity={groupOpacity(filter, ['clock', 'jump'])} />
-          <Wire id="clk-to-addr-ff" onPick={handlePickWire} selected={selectedWireId === 'clk-to-addr-ff'} d="M 681 910 L 681 902" color={COLORS.clk} width={1.8} active={systemClock === 1} opacity={groupOpacity(filter, ['clock', 'jump'])} />
-          <Dot x={486} y={1084} color={COLORS.clk} r={2.8} active={systemClock === 1} opacity={groupOpacity(filter, ['clock', 'jump'])} />
-          <Dot x={681} y={910} color={COLORS.clk} r={2.4} active={systemClock === 1} opacity={groupOpacity(filter, ['clock', 'jump'])} />
+          <Wire id="clk-to-addr-ff" onPick={handlePickWire} selected={selectedWireId === 'clk-to-addr-ff'} d="M 486 1084 L 486 910 L 763 910 L 763 902" color={COLORS.clk} width={1.8} active={(state.clock | signals.haltHit) === 1} halo opacity={groupOpacity(filter, ['clock', 'jump'])} />
+          <Wire id="clk-to-addr-ff" onPick={handlePickWire} selected={selectedWireId === 'clk-to-addr-ff'} d="M 681 910 L 681 902" color={COLORS.clk} width={1.8} active={(state.clock | signals.haltHit) === 1} opacity={groupOpacity(filter, ['clock', 'jump'])} />
+          <Dot x={486} y={1084} color={COLORS.clk} r={2.8} active={(state.clock | signals.haltHit) === 1} opacity={groupOpacity(filter, ['clock', 'jump'])} />
+          <Dot x={681} y={910} color={COLORS.clk} r={2.4} active={(state.clock | signals.haltHit) === 1} opacity={groupOpacity(filter, ['clock', 'jump'])} />
 
           {/* 4) FF J (Q) & FF A (Q) -> UND(A & J) -> NOR -> PC /LOAD */}
           <Wire id="ff-j-q" onPick={handlePickWire} selected={selectedWireId === 'ff-j-q'} d="M 708 882 L 714 882 L 714 923 L 720 923" color={COLORS.jump} width={1.8} active={state.pendingJump === 1} halo opacity={opJump} />
@@ -2016,79 +2111,6 @@ export function SchematicSvg({
           <text x="1740" y="856" textAnchor="middle" fontSize="9" fontWeight="700" fill={signals.zOe_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>/OE={signals.zOe_n}</text>
           {!minimal && <text x="1578" y="886" fontSize="8.5" fill="#475569" style={{ fontFamily: 'var(--font-mono)' }}>Low bei xxx1 0000 → Z /OE</text>}
         </g>
-
-        {/* OUT decoder */}
-        <g>
-          <rect x="1818" y="718" width="364" height="202" rx="10" fill="#F8FAFC" stroke="#CBD5E1" />
-          <text x="1832" y="738" fontSize="10" fontWeight="700" fill="#1E293B">OUT · Erkennung und Registertakt</text>
-          <Wire id="out-bit1" onPick={handlePickWire} selected={selectedWireId === 'out-bit1'} d="M 1828 562 L 1828 768 L 1840 768" color={COLORS.bit1} width={1.6} active={signals.bit1 === 1} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <Wire id="out-bit2" onPick={handlePickWire} selected={selectedWireId === 'out-bit2'} d="M 1840 578 L 1840 800 L 1910 800" color={COLORS.bit2} width={1.6} active={signals.bit2 === 1} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <Wire id="out-bit3" onPick={handlePickWire} selected={selectedWireId === 'out-bit3'} d="M 1852 594 L 1852 832 L 1840 832" color={COLORS.bit3} width={1.6} active={signals.bit3 === 1} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <Wire id="out-bit4" onPick={handlePickWire} selected={selectedWireId === 'out-bit4'} d="M 1864 610 L 1864 816 L 1910 816" color={COLORS.bit4} width={1.6} active={signals.bit4 === 1} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <Wire id="out-bit5" onPick={handlePickWire} selected={selectedWireId === 'out-bit5'} d="M 1876 626 L 1876 860 L 1968 860 L 1968 812 L 1980 812" color={COLORS.bit5} width={1.6} active={signals.bit5 === 1} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <GateSymbol type="NOT" x={1840} y={756} w={30} h={24} active={signals.bit1 === 0} activeColor={COLORS.bit1} label="NOT" />
-          <GateSymbol type="NOT" x={1840} y={820} w={30} h={24} active={signals.bit3 === 0} activeColor={COLORS.bit3} label="NOT" />
-          <Wire id="out-not1-nor" onPick={handlePickWire} selected={selectedWireId === 'out-not1-nor'} d="M 1870 768 L 1890 768 L 1890 780 L 1910 780" color={COLORS.bit1} width={1.6} active={signals.bit1 === 0} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <Wire id="out-not3-nor" onPick={handlePickWire} selected={selectedWireId === 'out-not3-nor'} d="M 1870 832 L 1890 832 L 1890 824 L 1910 824" color={COLORS.bit3} width={1.6} active={signals.bit3 === 0} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <GateSymbol type="NOR" x={1910} y={772} w={46} h={56} active={outNorActive} activeColor={COLORS.bus} label="NOR4" />
-          <Wire id="out-nor-nand" onPick={handlePickWire} selected={selectedWireId === 'out-nor-nand'} d="M 1956 800 L 1980 800" color={COLORS.bus} width={1.8} active={outNorActive} opacity={groupOpacity(filter, ['control', 'io'])} />
-          <GateSymbol type="NAND" x={1980} y={782} w={48} h={36} active={signals.outHit_n === 0} activeColor={COLORS.bus} label="NAND2" />
-          <text x="2050" y="804" fontSize="8.5" fontWeight="700" fill={signals.outHit_n === 0 ? COLORS.bus : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{'/OUT=' + signals.outHit_n}</text>
-          <Wire id="out-to-clock-or" onPick={handlePickWire} selected={selectedWireId === 'out-to-clock-or'} d="M 2028 800 L 2055 800 L 2055 850 L 2070 850" color={COLORS.bus} width={1.8} active={signals.outHit_n === 0} opacity={groupOpacity(filter, ['control', 'io', 'clock'])} />
-          <Wire id="clock-to-out-or" onPick={handlePickWire} selected={selectedWireId === 'clock-to-out-or'} d="M 1220 1084 L 2042 1084 L 2042 876 L 2070 876" color={COLORS.clk} width={1.8} active={systemClock === 1} opacity={groupOpacity(filter, ['clock', 'io'])} />
-          <GateSymbol type="OR" x={2070} y={840} w={48} h={40} active={outClock === 1} activeColor={COLORS.clk} label="OR" />
-          <text x="2094" y="891" textAnchor="middle" fontSize="8" fontWeight="700" fill={outClock === 1 ? COLORS.clk : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{'CLK OUT=' + outClock}</text>
-          <Wire id="out-clock-to-574" onPick={handlePickWire} selected={selectedWireId === 'out-clock-to-574'} d="M 2118 860 L 2168 860 L 2168 704 L 2200 704" color={COLORS.clk} width={2} active={outClock === 1} opacity={groupOpacity(filter, ['clock', 'io'])} />
-          <rect x="2190" y="520" width="118" height="178" rx="8" fill={signals.outHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={signals.outHit_n === 0 ? COLORS.bus : '#64748B'} strokeWidth="1.7" />
-          <text x="2249" y="539" textAnchor="middle" fontSize="9" fontWeight="700" fill="#1E293B">74HC574</text>
-          {[7, 6, 5, 4, 3, 2, 1, 0].map((bit) => {
-            const y = 562 + (7 - bit) * 16;
-            return <Wire key={'out-data-' + bit} id={'out-data-' + bit} onPick={handlePickWire} selected={selectedWireId === 'out-data-' + bit} d={'M 2180 ' + y + ' L 2190 ' + y} color={COLORS.bus} width={1.7} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'io'])} />;
-          })}
-          {[7, 6, 5, 4, 3, 2, 1, 0].map((bit) => {
-            const y = 562 + (7 - bit) * 16;
-            const on = ((state.outReg >> bit) & 1) === 1;
-            return (
-              <g key={bit}>
-                <text x="2203" y={y + 3} fontSize="7.5" fontWeight="700" fill="#64748B" style={{ fontFamily: 'var(--font-mono)' }}>{'D' + bit}</text>
-                <circle cx="2287" cy={y} r="5.6" fill={on ? '#EF4444' : '#E2E8F0'} stroke="#64748B" strokeWidth="1" />
-              </g>
-            );
-          })}
-          <text x="2249" y="716" textAnchor="middle" fontSize="8" fill="#334155" style={{ fontFamily: 'var(--font-mono)' }}>{state.outReg.toString(2).padStart(8, '0')}</text>
-          <text x="2200" y="691" fontSize="7.5" fontWeight="700" fill={COLORS.clk} style={{ fontFamily: 'var(--font-mono)' }}>CLK</text>
-        </g>
-
-        {/* HALT decoder and Continue */}
-        <g>
-          <rect x="1818" y="930" width="486" height="184" rx="10" fill="#FFF7F7" stroke="#FECACA" />
-          <text x="1832" y="949" fontSize="10" fontWeight="700" fill="#991B1B">HALT · Takt sperren und fortsetzen</text>
-          <Wire id="halt-bit1" onPick={handlePickWire} selected={selectedWireId === 'halt-bit1'} d="M 1888 562 L 1888 944 L 1938 944" color={COLORS.bit1} width={1.4} active={signals.bit1 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit2" onPick={handlePickWire} selected={selectedWireId === 'halt-bit2'} d="M 1900 578 L 1900 956 L 1938 956" color={COLORS.bit2} width={1.4} active={signals.bit2 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit3" onPick={handlePickWire} selected={selectedWireId === 'halt-bit3'} d="M 1912 594 L 1912 968 L 1938 968" color={COLORS.bit3} width={1.4} active={signals.bit3 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit4" onPick={handlePickWire} selected={selectedWireId === 'halt-bit4'} d="M 1924 610 L 1924 980 L 1938 980" color={COLORS.bit4} width={1.4} active={signals.bit4 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit5" onPick={handlePickWire} selected={selectedWireId === 'halt-bit5'} d="M 1936 626 L 1936 1010 L 1938 1010" color={COLORS.bit5} width={1.4} active={signals.bit5 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit6" onPick={handlePickWire} selected={selectedWireId === 'halt-bit6'} d="M 1948 642 L 1948 1022 L 1938 1022" color={COLORS.bit6} width={1.4} active={signals.bit6 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit7" onPick={handlePickWire} selected={selectedWireId === 'halt-bit7'} d="M 1960 658 L 1960 1034 L 1938 1034" color={COLORS.bit7} width={1.4} active={signals.bit7 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-bit8" onPick={handlePickWire} selected={selectedWireId === 'halt-bit8'} d="M 1972 674 L 1972 1060 L 1840 1060 L 1840 1068" color={COLORS.bit8} width={1.4} active={signals.bit8 === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <GateSymbol type="NOR" x={1938} y={936} w={46} h={48} active={haltNorAActive} activeColor="#DC2626" label="NOR4" />
-          <GateSymbol type="NOT" x={1840} y={1068} w={30} h={24} active={signals.bit8 === 0} activeColor="#DC2626" label="NOT" />
-          <Wire id="halt-not8" onPick={handlePickWire} selected={selectedWireId === 'halt-not8'} d="M 1870 1080 L 1912 1080 L 1912 1028 L 1938 1028" color={COLORS.bit8} width={1.5} active={signals.bit8 === 0} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <GateSymbol type="NOR" x={1938} y={1004} w={46} h={48} active={haltNorBActive} activeColor="#DC2626" label="NOR4" />
-          <Wire id="halt-nor-and-a" onPick={handlePickWire} selected={selectedWireId === 'halt-nor-and-a'} d="M 1984 960 L 2010 960 L 2010 972" color="#DC2626" width={1.8} active={haltNorAActive} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="halt-nor-and-b" onPick={handlePickWire} selected={selectedWireId === 'halt-nor-and-b'} d="M 1984 1028 L 2010 1028 L 2010 998" color="#DC2626" width={1.8} active={haltNorBActive} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <GateSymbol type="AND" x={2010} y={966} w={46} h={38} active={signals.haltHit === 1} activeColor="#DC2626" label="AND" />
-          <text x="2080" y="990" fontSize="8.5" fontWeight="700" fill={signals.haltHit === 1 ? '#DC2626' : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{'HALT=' + signals.haltHit}</text>
-          <Wire id="halt-to-system-or" onPick={handlePickWire} selected={selectedWireId === 'halt-to-system-or'} d="M 2056 985 L 2082 985 L 2082 1060 L 2110 1060" color="#DC2626" width={1.8} active={signals.haltHit === 1} opacity={groupOpacity(filter, ['control', 'clock'])} />
-          <Wire id="clock-to-system-or" onPick={handlePickWire} selected={selectedWireId === 'clock-to-system-or'} d="M 1220 1084 L 2082 1084 L 2082 1080 L 2110 1080" color={COLORS.clk} width={1.8} active={systemClock === 1} opacity={groupOpacity(filter, ['clock'])} />
-          <GateSymbol type="OR" x={2110} y={1042} w={48} h={40} active={systemClock === 1} activeColor={COLORS.clk} label="OR" />
-          <text x="2134" y="1096" textAnchor="middle" fontSize="8" fontWeight="700" fill={systemClock === 1 ? COLORS.clk : '#64748B'} style={{ fontFamily: 'var(--font-mono)' }}>{'CLK_SYS=' + systemClock}</text>
-          <g onClick={(event) => { event.stopPropagation(); onWeiter?.(); }} className={onWeiter ? 'cursor-pointer' : undefined}>
-            <rect x="2180" y="962" width="108" height="38" rx="7" fill="#0F766E" stroke="#115E59" strokeWidth="1.4" />
-            <text x="2234" y="986" textAnchor="middle" fontSize="10" fontWeight="700" fill="#FFFFFF">Weiter →</text>
-          </g>
-        </g>
-
       </svg>
 
       {/* Live Wire Inspector Popover (shown when user taps/clicks any wire segment) */}
