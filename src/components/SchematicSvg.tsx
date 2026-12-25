@@ -1342,6 +1342,16 @@ export function SchematicSvg({
         <text x="1413" y="158" textAnchor="middle" fontSize="8.5" fontWeight="600" fill={signals.aluHit_n === 0 ? COLORS.alu : '#64748B'} style={{ fontFamily: 'var(--font-mono)', opacity: opAlu }}>
           {minimal ? `R:${toBin(signals.aluResult, 4)}` : `R0–3 (${signals.aluResult})`}
         </text>
+        {/* Ausgaberegister 74HC574 mit 8 Leuchten, D0–D7 am Datenbus */}
+        <g>
+          <rect x="1796" y="200" width="134" height="92" rx="8" fill={signals.outHit_n === 0 ? '#ECFDF5' : '#FFFFFF'} stroke={signals.outHit_n === 0 ? COLORS.bus : '#94A3B8'} />
+          <text x="1863" y="217" textAnchor="middle" fontSize="9" fontWeight="700" fill="#1E293B">Ausgabe 74HC574</text>
+          {[7, 6, 5, 4, 3, 2, 1, 0].map((bit, i) => (
+            <circle key={bit} cx={1811 + i * 15} cy={242} r={6} fill={(state.outReg >> bit) & 1 ? '#EF4444' : '#E2E8F0'} stroke="#64748B" />
+          ))}
+          <text x="1863" y="264" textAnchor="middle" fontSize="9" style={{ fontFamily: 'var(--font-mono)' }} fill="#334155">{state.outReg.toString(2).padStart(8, '0')} = {state.outReg}</text>
+          <text x="1863" y="281" textAnchor="middle" fontSize="8" style={{ fontFamily: 'var(--font-mono)' }} fill={signals.haltHit === 1 ? '#DC2626' : '#64748B'}>{`/OUT=${signals.outHit_n} · HALT=${signals.haltHit}`}</text>
+        </g>
         {/* 74HC157 DIR: A = ALU-Ergebnis, B = Ausgang des ersten Umschalters (ZLH, ZLL) */}
         <path d="M 1370 180 L 1388 180" fill="none" stroke={signals.muxDirS === 1 ? COLORS.bus : '#94A3B8'} strokeWidth="2" />
         <g data-node="true" onClick={(e) => { e.stopPropagation(); setSelectedWireId(null); onSelect('mux157'); }} className="cursor-pointer">

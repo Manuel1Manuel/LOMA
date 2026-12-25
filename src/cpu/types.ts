@@ -37,7 +37,8 @@ export const ALU_OP_DESCRIPTIONS: readonly string[] = [
 
 export interface CpuState {
   pc: number; // 0..255
-  regs: [number, number, number, number, number, number, number, number]; // A..H (8-bit each)
+  regs: [number, number, number, number, number, number, number, number];
+  outReg: number; // Ausgaberegister (74HC574) an 8 Leuchten // A..H (8-bit each)
   zReg: number; // 8-bit stored value (0..255): low nibble Z[3:0] + high nibble Z[7:4]
   carryFlag: Bit;
   zeroFlag: Bit;
@@ -104,6 +105,8 @@ export interface EvaluatedSignals {
   zlhHit_n: Bit; // Low on 01101zzz (Bus[7:4] -> Z[3:0])
   zllHit_n: Bit; // Low on 10001zzz (Bus[3:0] -> Z[3:0])
   muxDirS: Bit; // High bei ZLH/ZLL: Z[3:0] direkt vom Umschalter statt von der ALU
+  outHit_n: Bit; // Low on 10101zzz
+  haltHit: Bit; // High on 00000001
   zhhHit_n: Bit; // Low on 01001zzz (copies Bus[7:4] -> Z[7:4])
   muxS: Bit; // NOT(constHit_n) -> High on 11x00xxx -> 74HC157 LO S pin
   muxHiS: Bit; // NOT(constHiHit_n) -> High on 10x00xxx -> 74HC157 HI S pin (0=Bus[3:0], 1=KONSTH)
@@ -132,7 +135,7 @@ export interface EvaluatedSignals {
 
   // Decoded summary
   mnemonic: string;
-  category: 'MOV' | 'ALU' | 'Z2REG' | 'CONST' | 'ZHI' | 'JMP' | 'JZ' | 'JC' | 'ADDR' | 'NOP';
+  category: 'MOV' | 'ALU' | 'Z2REG' | 'CONST' | 'ZHI' | 'JMP' | 'JZ' | 'JC' | 'ADDR' | 'OUT' | 'HALT' | 'NOP';
   summary: string;
 }
 

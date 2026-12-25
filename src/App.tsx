@@ -93,13 +93,18 @@ export default function App() {
 
   const signals = useMemo(() => evaluateSignals(cpu), [cpu]);
 
+  // HALT stoppt auch den Auto-Takt
+  useEffect(() => {
+    if (signals.haltHit === 1) setIsPlaying(false);
+  }, [signals.haltHit, isPlaying]);
+
   // Predict the real next step (respecting 2-byte Jump Next raw address byte and JMP H)
   const nextStepPreview = useMemo(() => {
     const isNextAddrByte = signals.jmpNextHit_n === 0;
     const nextPc =
       signals.pcLoad_n === 0
         ? signals.busValue & 0xff
-        : (cpu.pc + 1) & 0xff;
+        : (cpu.pc + (signals.haltHit === 1 ? 0 : 1)) & 0xff;
     const nextByte = cpu.ram[nextPc] ?? 0;
     return {
       pc: nextPc,
@@ -109,7 +114,7 @@ export default function App() {
         : decodeMnemonic(nextByte, cpu.regs[6]).mnemonic,
       isJump: signals.pcLoad_n === 0 || (isNextAddrByte && signals.jmpCondY === 1),
     };
-  }, [cpu.pc, cpu.ram, cpu.regs, signals.pcLoad_n, signals.busValue, signals.jmpNextHit_n, signals.jmpCondY]);
+  }, [cpu.pc, cpu.ram, cpu.regs, signals.pcLoad_n, signals.busValue, signals.jmpNextHit_n, signals.jmpCondY, signals.haltHit]);
 
   const executeRisingEdge = useCallback((current: CpuState) => {
     const res = stepRisingEdge(current);
@@ -282,6 +287,7 @@ export default function App() {
       pc: 0,
       regs: [0, 0, 0, 0, 0, 0, 0, 0],
       zReg: 0,
+      outReg: 0,
       carryFlag: 0,
       zeroFlag: 0,
       clock: 0,
@@ -371,6 +377,7 @@ export default function App() {
       pc: 0,
       regs: [0, 0, 0, 0, 0, 0, 0, 0],
       zReg: 0,
+      outReg: 0,
       carryFlag: 0,
       zeroFlag: 0,
       clock: 0,

@@ -373,6 +373,15 @@ export interface ExplanationSection {
 
 export const EXPLANATION_SECTIONS: ExplanationSection[] = [
   {
+    title: 'Ausgabe an Leuchten und Anhalten',
+    signal: '101 01 zzz (OUT) · 0000 0001 (HALT)',
+    paragraphs: [
+      'OUT: Ein 74HC574 liegt mit D0–D7 am Datenbus, /OE an GND, an Q0–Q7 je eine Leuchte mit Vorwiderstand (z. B. 330 Ω) nach GND. /OUT = NAND(NOR4(NOT Bit 1, Bit 2, NOT Bit 3, Bit 4), Bit 5). CLK = CLK ODER /OUT.',
+      'HALT = NOR4(Bit 1–4) UND NOR4(Bit 5, 6, 7, NOT Bit 8). Systemtakt = Takt ODER HALT, dadurch bleibt er High und es folgt keine Flanke mehr.',
+      'Weiter-Taste: HALT vor dem ODER per UND mit dem Tastersignal (Pull-up, gedrückt = Low) verknüpfen. Solange gedrückt, läuft der Takt weiter.',
+    ],
+  },
+  {
     title: 'Befehle ZLH und ZLL: direkt nach Z[3:0]',
     signal: '011 01 zzz (obere 4 Bit) · 100 01 zzz (untere 4 Bit)',
     paragraphs: [
@@ -481,13 +490,16 @@ export const PARTS_LIST = [
   { name: '74HC163N', qty: '2', role: '4-Bit-Zähler (PC mit /LOAD und /CLR)' },
   { name: '74HC574N', qty: '10', role: '8 Register (A–H), Zwischenregister Z (+ Reserve)' },
   { name: '74HC244N', qty: '3', role: 'Buffer für Register A, G sowie rohe RAM-Adresse (Jump) zum Bus' },
+  { name: '74HC574N (Ausgabe)', qty: '1', role: 'Ausgaberegister für OUT' },
+  { name: 'LED + 330 Ω', qty: '8', role: 'Anzeige am Ausgaberegister' },
+  { name: 'Taster + Pull-up (Weiter)', qty: '1', role: 'Hebt HALT auf, solange gedrückt' },
   { name: '74HC138N', qty: '2+', role: 'Input-Decoder und Output-Decoder (plus Reserve)' },
   { name: '74HC157N', qty: '5', role: 'LO-Quelle (ALU/Bus[3:0]), LO-Final (Quelle/Konstante), HI (Umschalter-Ausgang/Konstante) Wahl Bus[3:0]/Bus[7:4] und ALU/direkt (ZLH, ZLL)' },
   { name: '74HC151N', qty: '1', role: '8:1-Wähler für Sprungbedingungen (JMP, JZ, JC)' },
   { name: '74HC74N', qty: '1', role: '2 D-Flip-Flops (Carry-Flag & Zero-Flag)' },
   { name: '74HC10N', qty: '2', role: '3-fach-NAND (Konst LO/HI & ZLOAD-Erkenner)' },
-  { name: '74HC4002N', qty: '3', role: '4-fach-NOR (Zero, Z→Bus, ALU-Erkenner)' },
-  { name: '74HC32N', qty: '1', role: '4× OR-Gatter (CLK Z_LO, CLK Z_HI, CLK Flags)' },
+  { name: '74HC4002N', qty: '4', role: '4-fach-NOR (Zero, Z→Bus, ALU-Erkenner)' },
+  { name: '74HC32N', qty: '2', role: '4× OR-Gatter (CLK Z_LO, CLK Z_HI, CLK Flags)' },
   { name: '74HC08N', qty: '4', role: 'AND-Gatter (8× Befehlsbus-Sperre + 3× Z-Taktfreigabe)' },
   { name: '74HC00N', qty: '2', role: '4× NAND-Gatter (Z→Bus, ALU-Erkenner)' },
   { name: '74HC04N', qty: '2', role: '6× NOT-Gatter (S_LO, S_HI, S_BUS, NOT Bit 2, NOT A)' },
@@ -501,12 +513,15 @@ export const PARTS_COPY_TEXT = `6116 (DIP-24, schmal): 1
 74HC574N: 10
 74HC244N: 3
 74HC138N: 2
+74HC574N (Ausgabe): 1
+LED + 330 Ohm: 8
+Taster mit Pull-up (Weiter): 1
 74HC157N: 5
 74HC151N: 1
 74HC74N: 1
 74HC10N: 2
-74HC4002N: 3
-74HC32N: 1
+74HC4002N: 4
+74HC32N: 2
 74HC08N: 4
 74HC00N: 2
 74HC04N: 2
