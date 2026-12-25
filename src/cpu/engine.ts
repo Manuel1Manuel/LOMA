@@ -325,9 +325,11 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const zllHit_n: Bit =
     bit1 === 1 && bit2 === 0 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
   const muxDirS: Bit = (zlhHit_n & zllHit_n) === 1 ? 0 : 1;
-  const outHit_n: Bit =
-    bit1 === 1 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1 ? 0 : 1;
-  const haltHit: Bit = cmdByte === 0b00000001 ? 1 : 0;
+  const outNor: Bit = ((bit1 ^ 1) | bit2 | (bit3 ^ 1) | bit4) === 0 ? 1 : 0;
+  const outHit_n: Bit = (outNor & bit5) === 1 ? 0 : 1;
+  const haltNorA: Bit = (bit1 | bit2 | bit3 | bit4) === 0 ? 1 : 0;
+  const haltNorB: Bit = (bit5 | bit6 | bit7 | (bit8 ^ 1)) === 0 ? 1 : 0;
+  const haltHit: Bit = (haltNorA & haltNorB) as Bit;
   const zhhHit_n: Bit =
     bit1 === 0 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
   const muxS: Bit = constHit_n === 0 ? 1 : 0;
@@ -479,7 +481,7 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   };
 }
 
-export function stepRisingEdge(state: CpuState): {
+export function stepRisingEdge(state: CpuState, weiterPressed = false): {
   nextState: CpuState;
   beforeEdge: string;
   onEdge: string;
@@ -490,7 +492,7 @@ export function stepRisingEdge(state: CpuState): {
   const sig = evaluateSignals(preState);
 
   // HALT: keine Flanke erreicht den Rechner (CLK bleibt High)
-  if (sig.haltHit === 1) {
+  if ((sig.haltHit & (weiterPressed ? 0 : 1)) === 1) {
     return {
       nextState: { ...state, clock: 1 },
       beforeEdge: 'HALT',

@@ -218,6 +218,13 @@ export default function App() {
     executeRisingEdge(cpuRef.current);
   }, [executeRisingEdge]);
 
+  const handleWeiter = useCallback(() => {
+    setIsPlaying(false);
+    const nextState = stepRisingEdge({ ...cpuRef.current, clock: 0 }, true).nextState;
+    cpuRef.current = nextState;
+    setCpu(nextState);
+  }, []);
+
   const handleResetView = useCallback(() => {
     setZoom(1);
     setResetViewKey((k) => k + 1);
@@ -586,6 +593,7 @@ export default function App() {
         {/* Full-viewport interactive Schematic */}
         <div className="flex-1 min-h-0 flex">
           <SchematicSvg
+            onWeiter={handleWeiter}
             state={cpu}
             signals={signals}
             filter={lightMode ? 'all' : filter}
@@ -787,6 +795,7 @@ export default function App() {
         <main className="flex-1 w-full max-w-[1720px] mx-auto px-3 sm:px-4 py-3">
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_296px] gap-3 items-stretch">
             <SchematicSvg
+              onWeiter={handleWeiter}
               state={cpu}
               signals={signals}
               filter="all"
@@ -1056,6 +1065,7 @@ export default function App() {
             {/* Main 2-Zone Stage: Connected SVG Schematic + RAM/Inspector Sidebar */}
             <div className="grid grid-cols-1 xl:grid-cols-[1fr_308px] gap-5 items-stretch">
               <SchematicSvg
+                onWeiter={handleWeiter}
                 state={cpu}
                 signals={signals}
                 filter={filter}
