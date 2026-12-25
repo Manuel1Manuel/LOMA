@@ -189,9 +189,45 @@ export function InspectorPanel({
           </span>
         </div>
         <div className="flex justify-between">
-          <span>ZHH (01001 → Z[7:4]):</span>
-          <span className={signals.zhhHit_n === 0 ? 'font-bold text-teal-700' : ''}>
-            {signals.zhhHit_n}
+          <span>ZHH / ZLH / ZLL:</span>
+          <span className={signals.zhhHit_n === 0 || signals.zlhHit_n === 0 || signals.zllHit_n === 0 ? 'font-bold text-teal-700' : ''}>
+            {signals.zhhHit_n} / {signals.zlhHit_n} / {signals.zllHit_n}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>WAHL / DIR (S):</span>
+          <span className={signals.selHiS === 1 || signals.muxDirS === 1 ? 'font-bold text-teal-700' : ''}>
+            {signals.selHiS} / {signals.muxDirS}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>/OUT · OUT-Reg:</span>
+          <span className={signals.outHit_n === 0 ? 'font-bold text-emerald-700' : ''}>
+            {signals.outHit_n} · {state.outReg}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>/ZALL · /ADR · ADR-Reg:</span>
+          <span className={signals.zallHit_n === 0 || signals.adrHit_n === 0 ? 'font-bold text-cyan-700' : ''}>
+            {signals.zallHit_n} · {signals.adrHit_n} · {state.adrReg}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>/SHR8 · INC/DEC ADR:</span>
+          <span className={signals.shr8Hit_n === 0 || signals.incAdrHit === 1 || signals.decAdrHit === 1 ? 'font-bold text-violet-700' : ''}>
+            {signals.shr8Hit_n} · {signals.incAdrHit}/{signals.decAdrHit}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>FF L / S / S2 · /WE:</span>
+          <span className={signals.memPhase === 1 || signals.ramWe_n === 0 ? 'font-bold text-cyan-800' : ''}>
+            {state.loadPhase}/{state.storePhase}/{state.storeWrite} · {signals.ramWe_n}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>HALT (0000 0001):</span>
+          <span className={signals.haltHit === 1 ? 'font-bold text-red-700' : ''}>
+            {signals.haltHit}
           </span>
         </div>
         <div className="flex justify-between">
@@ -230,16 +266,55 @@ function LivePinSummary({
   switch (id) {
     case 'pc':
       rows = [
-        ['PC (A0–A7)', `${state.pc} (${toBin(state.pc, 8)})`],
+        ['PC', `${state.pc} (${toBin(state.pc, 8)})`],
+        ['EN (/MEM)', `${signals.pcCountEn}${signals.pcCountEn === 0 ? ' (wartet)' : ''}`],
         ['/LOAD', `${signals.pcLoad_n}${signals.pcLoad_n === 0 ? ' (aktiv)' : ''}`],
         ['Datenbus D0–D7', signals.busDriven ? `${signals.busValue}` : 'Hi-Z'],
       ];
       break;
     case 'ram':
       rows = [
-        ['Adresse', `${state.pc}`],
-        ['Byte', `${toBin(signals.instruction, 8)}`],
-        ['EI / EO', `${signals.bit4} / ${signals.bit5}`],
+        ['Adresse (A0–A7)', `${signals.ramAddr} (${signals.memPhase === 1 ? 'ADR' : 'PC'})`],
+        ['Byte', `${toBin(signals.ramByte, 8)} (${signals.ramByte})`],
+        ['/OE / /WE', `${signals.ramOe_n} / ${signals.ramWe_n}`],
+      ];
+      break;
+    case 'ramAddrMux':
+      rows = [
+        ['A: PC', `${state.pc} (${toBin(state.pc, 8)})`],
+        ['B: ADR', `${state.adrReg} (${toBin(state.adrReg, 8)})`],
+        ['S (memPhase) → RAM', `${signals.memPhase} → ${signals.ramAddr}`],
+      ];
+      break;
+    case 'ramWriteBuf':
+      rows = [
+        ['Datenbus D0–D7', signals.busDriven ? `${signals.busValue} (${signals.busSource})` : 'Hi-Z'],
+        ['/OE (!storeActive)', `${signals.ramWriteBufOe_n}`],
+        ['/WE (NAND S2, sys)', `${signals.ramWe_n}`],
+      ];
+      break;
+    case 'adrReg':
+      rows = [
+        ['Gespeicherte Adresse', `${state.adrReg} (${toBin(state.adrReg, 8)})`],
+        ['/ADR / CLK ADR (/LOAD)', `${signals.adrHit_n} / ${signals.clkAdr}`],
+        ['INC ADR / DEC ADR', `${signals.incAdrHit} / ${signals.decAdrHit}`],
+        ['Datenbus D0–D7', signals.busDriven ? `${signals.busValue}` : 'Hi-Z'],
+      ];
+      break;
+    case 'detAdrZall':
+      rows = [
+        ['Bit 1–5', `${signals.bit1}${signals.bit2}${signals.bit3}${signals.bit4}${signals.bit5}`],
+        ['/ZALL (11001)', `${signals.zallHit_n}`],
+        ['/ADR (11101)', `${signals.adrHit_n}`],
+        ['/ZALL_LOAD', `${signals.zAllLoad_n}`],
+      ];
+      break;
+    case 'memLogic':
+      rows = [
+        ['LOAD / STORE', `${signals.loadHit} / ${signals.storeHit}`],
+        ['FF L / FF S / FF S2', `${state.loadPhase} / ${state.storePhase} / ${state.storeWrite}`],
+        ['memPhase / cmdAllow', `${signals.memPhase} / ${signals.cmdAllow}`],
+        ['/WE (2. Takthälfte)', `${signals.ramWe_n}`],
       ];
       break;
     case 'inputDecoder':
@@ -252,7 +327,7 @@ function LivePinSummary({
     case 'outputDecoder':
       rows = [
         ['Eingang zzz', `${toBin(signals.outIdx, 3)} (${REGISTER_NAMES[signals.outIdx]})`],
-        ['G1 (Bit 5)', `${signals.bit5}`],
+        ['G1 OR(B5, SHR8)', `${signals.bit5 | signals.shr8Hit} (${signals.bit5}|${signals.shr8Hit})`],
         ['Aktiv', signals.outDecEnabled ? `Y${signals.outIdx}=0` : 'alle High'],
       ];
       break;
@@ -267,18 +342,20 @@ function LivePinSummary({
     case 'mux157':
       rows = [
         ['Wahl: Bus[3:0] / Bus[7:4]', `${signals.busValue & 0x0f} / ${signals.busValue >>> 4}`],
-        ['S (ZHH/ZLH) → Ausgang', `${signals.selHiS} → ${signals.aluB}`],
+        ['S_WAHL → Ausgang', `${signals.selHiS} → ${signals.aluB}`],
         ['S_DIR (ZLH/ZLL): ALU / direkt', `${signals.muxDirS}: ${signals.aluResult} / ${signals.aluB}`],
         ['LO: Quelle / Konst', `${signals.muxDirS === 1 ? signals.aluB : signals.aluResult} / ${signals.constVal}`],
-        ['S_LO → Z[3:0]', `${signals.muxS} → ${signals.muxOut}`],
-        ['HI: Wahl / KonstH', `${signals.aluB} / ${signals.constVal}`],
-        ['S_HI → Z[7:4]', `${signals.muxHiS} → ${signals.muxHiOut}`],
+        ['S_LO → LO-Ausgang', `${signals.muxS} → ${signals.muxLoOut}`],
+        ['157 ALL (S_ALL) → nach ALL', `${signals.zAllS} → ${signals.muxOut}`],
+        ['HI: Wahl / KonstH → nach HI', `${signals.muxHiS} → ${signals.muxHiOut}`],
+        ['Nach SHR8 → Z[7:4]/Z[3:0]', `${signals.zInHigh} / ${signals.zInLow} (SHR8=${signals.shr8Hit})`],
       ];
       break;
     case 'zReg': {
       const zb = toBin(state.zReg, 8);
       rows = [
         ['Speicher Z', `${state.zReg} (${zb.slice(0, 4)} ${zb.slice(4)})`],
+        ['Eingang D[7:4]/D[3:0]', `${signals.zInHigh} / ${signals.zInLow}`],
         ['/OE Z', `${signals.zOe_n}`],
         ['CLK LO / HI', `${signals.clkZ} / ${signals.clkZHi}`],
       ];
@@ -286,7 +363,7 @@ function LivePinSummary({
     }
     case 'jumpLogic':
       rows = [
-        ['Typ (Bit 7–8)', `${toBin(signals.jmpCondSel, 2)} (Y=${signals.jmpCondY})`],
+        ['8:1 Mux (Bit 6–8)', `${toBin(signals.jmpCondSel, 3)} (Y=${signals.jmpCondY})`],
         ['/JMP next / /JMP H', `${signals.jmpNextHit_n} / ${signals.jmpHHit_n}`],
         ['ADDR-FF / Take', `${state.fetchAddr} / ${state.pendingJump}`],
         ['/LOAD', `${signals.pcLoad_n}`],
@@ -318,13 +395,54 @@ function LivePinSummary({
       rows = [
         ['Bit 1–5', `${signals.bit1}${signals.bit2}${signals.bit3}${signals.bit4}${signals.bit5}`],
         ['/ZHI (00101)', `${signals.zHiBusHit_n}`],
-        ['Bus[3:0] → Z[7:4]', `${toBin(signals.busValue & 0x0f, 4)}`],
+        ['Bus[3:0] → Z[7:4]', `${toBin(signals.aluB, 4)}`],
+      ];
+      break;
+    case 'detZDir':
+      rows = [
+        ['Bit 1–5', `${signals.bit1}${signals.bit2}${signals.bit3}${signals.bit4}${signals.bit5}`],
+        ['/ZHH (01001)', `${signals.zhhHit_n}`],
+        ['/ZLH (01101)', `${signals.zlhHit_n}`],
+        ['/ZLL (10001)', `${signals.zllHit_n}`],
+        ['S_WAHL / S_DIR', `${signals.selHiS} / ${signals.muxDirS}`],
+      ];
+      break;
+    case 'detShr8':
+      rows = [
+        ['Bit 1–5', `${signals.bit1}${signals.bit2}${signals.bit3}${signals.bit4}${signals.bit5}`],
+        ['/SHR8 (01000)', `${signals.shr8Hit_n}`],
+        ['Bus >> 1 → Z', `${toBin(signals.shr8Val, 8)} (${signals.shr8Val})`],
+        ['Carry (B0) / Zero (NOR8)', `${signals.shr8Carry} / ${signals.shr8Zero}`],
+      ];
+      break;
+    case 'outReg': {
+      const ob = toBin(state.outReg, 8);
+      const sys = state.clock | signals.haltHit;
+      rows = [
+        ['Ausgabewert', `${state.outReg} (${ob.slice(0, 4)} ${ob.slice(4)})`],
+        ['Datenbus D0–D7', signals.busDriven ? `${signals.busValue}` : 'Hi-Z'],
+        ['/OUT / CLK OUT', `${signals.outHit_n} / ${sys | signals.outHit_n}`],
+      ];
+      break;
+    }
+    case 'detOut':
+      rows = [
+        ['Bit 1–5', `${signals.bit1}${signals.bit2}${signals.bit3}${signals.bit4}${signals.bit5}`],
+        ['/OUT (10101)', `${signals.outHit_n}`],
+        ['CLK OUT', `${(state.clock | signals.haltHit) | signals.outHit_n}`],
+      ];
+      break;
+    case 'detHalt':
+      rows = [
+        ['Befehl (B1–8)', `${signals.bits.join('')}`],
+        ['HALT', `${signals.haltHit}`],
+        ['TAKT / Systemtakt', `${state.clock} / ${state.clock | signals.haltHit}`],
       ];
       break;
     case 'clockLogic':
       rows = [
-        ['Takt', `${state.clock}`],
-        ['UND LO / UND HI', `${signals.zClkEnable_n} / ${signals.zHiClkEnable_n}`],
+        ['Systemtakt (sys)', `${state.clock | signals.haltHit}`],
+        ['UND6 LO / UND5 HI / UND2 FF', `${signals.zClkEnable_n} / ${signals.zHiClkEnable_n} / ${signals.flagsClkEnable_n}`],
         ['CLK Z_LO / Z_HI', `${signals.clkZ} / ${signals.clkZHi}`],
         ['CLK Flags', `${signals.clkFlags}`],
       ];
@@ -333,8 +451,8 @@ function LivePinSummary({
     case 'zeroFF':
     case 'zeroNor':
       rows = [
-        ['Carry D / Q', `${signals.aluCout} / ${state.carryFlag}`],
-        ['Zero D / Q', `${signals.aluZeroNow} / ${state.zeroFlag}`],
+        ['Carry D (MUX) / Q', `${signals.carryNext} / ${state.carryFlag}`],
+        ['Zero D (MUX) / Q', `${signals.zeroNext} / ${state.zeroFlag}`],
         ['CLK Flags', `${signals.clkFlags}`],
       ];
       break;

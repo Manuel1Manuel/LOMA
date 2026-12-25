@@ -23,6 +23,7 @@ import {
   createInitialCpuState,
   decodeMnemonic,
   evaluateSignals,
+  stepFallingEdge,
   stepRisingEdge,
   toBin,
 } from './cpu/engine.ts';
@@ -55,6 +56,7 @@ const FILTER_OPTIONS: { id: SignalFilter; label: string }[] = [
   { id: 'const', label: 'Konstante' },
   { id: 'control', label: 'Erkenner' },
   { id: 'jump', label: 'Jump & PC' },
+  { id: 'mem', label: 'RAM & ADR' },
   { id: 'clock', label: 'Takt & Flags' },
 ];
 
@@ -68,6 +70,27 @@ const BIT_META = [
   { label: 'B7', group: 'Out/C2', cls: 'text-rose-700 border-rose-200 bg-rose-50/70' },
   { label: 'B8', group: 'Out/C1', cls: 'text-rose-700 border-rose-200 bg-rose-50/70' },
 ];
+
+const MAX_STEPS_PER_SECOND = 275000;
+const LOG_MAX_STEPS = Math.log10(MAX_STEPS_PER_SECOND);
+
+function sliderToSteps(sliderVal: number): number {
+  const clamped = Math.min(1000, Math.max(0, sliderVal));
+  if (clamped <= 0) return 1;
+  if (clamped >= 1000) return MAX_STEPS_PER_SECOND;
+  const raw = Math.pow(10, (clamped / 1000) * LOG_MAX_STEPS); // 1 .. 275.000 logarithmisch
+  if (raw <= 20) return Math.round(raw);
+  if (raw <= 100) return Math.round(raw / 5) * 5;
+  if (raw <= 1000) return Math.round(raw / 25) * 25;
+  if (raw <= 10000) return Math.round(raw / 100) * 100;
+  if (raw <= 100000) return Math.round(raw / 1000) * 1000;
+  return Math.min(MAX_STEPS_PER_SECOND, Math.round(raw / 5000) * 5000);
+}
+
+function stepsToSlider(steps: number): number {
+  const clamped = Math.min(MAX_STEPS_PER_SECOND, Math.max(1, steps));
+  return Math.round((Math.log10(clamped) / LOG_MAX_STEPS) * 1000);
+}
 
 export default function App() {
   const [lightMode, setLightMode] = useState(false);
@@ -99,12 +122,16 @@ export default function App() {
     if (signals.haltHit === 1) setIsPlaying(false);
   }, [signals.haltHit, isPlaying]);
 
-  // Predict the real next step (respecting 2-byte Jump Next raw address byte and JMP H)
+  // Predict the real next step (respecting 2-byte Jump Next, JMP H, and 2-cycle LOAD/STORE)
   const nextStepPreview = useMemo(() => {
     const isNextAddrByte = signals.jmpNextHit_n === 0;
+    const isNextLoad2 = signals.loadHit === 1;
+    const isNextStore2 = signals.storeHit === 1;
     const nextPc =
       signals.pcLoad_n === 0
         ? signals.busValue & 0xff
+        : signals.pcCountEn === 0
+        ? cpu.pc
         : (cpu.pc + (signals.haltHit === 1 ? 0 : 1)) & 0xff;
     const nextByte = cpu.ram[nextPc] ?? 0;
     return {
@@ -112,10 +139,14 @@ export default function App() {
       byte: nextByte,
       mnemonic: isNextAddrByte
         ? `ADDR ${nextByte} (${signals.jmpCondY === 1 ? 'Sprung!' : 'überspr.'})`
+        : isNextLoad2
+        ? `LOAD Takt 2 (RAM[${cpu.adrReg}] → Z)`
+        : isNextStore2
+        ? `STORE Takt 2 (Z → RAM[${cpu.adrReg}])`
         : decodeMnemonic(nextByte, cpu.regs[6]).mnemonic,
       isJump: signals.pcLoad_n === 0 || (isNextAddrByte && signals.jmpCondY === 1),
     };
-  }, [cpu.pc, cpu.ram, cpu.regs, signals.pcLoad_n, signals.busValue, signals.jmpNextHit_n, signals.jmpCondY, signals.haltHit]);
+  }, [cpu.pc, cpu.adrReg, cpu.ram, cpu.regs, signals.pcLoad_n, signals.pcCountEn, signals.busValue, signals.jmpNextHit_n, signals.jmpCondY, signals.haltHit, signals.loadHit, signals.storeHit]);
 
   const executeRisingEdge = useCallback((current: CpuState) => {
     const res = stepRisingEdge(current);
@@ -141,76 +172,124 @@ export default function App() {
     ]);
   }, []);
 
-  // Auto-clock loop: execute all due clock phases in one animation frame,
-  // then publish one React update instead of re-rendering for every phase.
+  // Auto-clock loop: execute all due clock phases in real time (up to 275,000 steps/s),
+  // throttling React re-renders at high speeds so schematic SVG painting never drops steps.
   useEffect(() => {
     if (!isPlaying) return;
 
     let frameId = 0;
     let lastTime = performance.now();
+    let lastUiCommit = lastTime;
     let phaseAccumulator = 0;
     const phasesPerSecond = stepsPerSecond * 2;
+    const uiIntervalMs = stepsPerSecond >= 50000 ? 100 : stepsPerSecond >= 250 ? 50 : 0;
+    const workBudgetMs = stepsPerSecond >= 50000 ? 14 : 12;
+    const maxPhasesPerFrame = Math.max(1000, Math.ceil(phasesPerSecond * 0.12));
+
+    let pendingBanner: string | null = null;
+    let pendingExecuted: ExecutedEntry | null = null;
+    let pendingEdgeCount = 0;
+    let pendingEntries: LogEntry[] = [];
+    let dirtyUi = false;
+
+    const commitUi = (current: CpuState, now: number) => {
+      if (dirtyUi) {
+        setCpu(current);
+        dirtyUi = false;
+      }
+      if (pendingEdgeCount > 0) {
+        if (stepsPerSecond <= 200) {
+          setEdgeFlashKey((value) => value + pendingEdgeCount);
+        }
+        setLastEdgeBanner(pendingBanner);
+        setLastExecuted(pendingExecuted);
+        if (pendingEntries.length > 0) {
+          const reversed = pendingEntries.reverse();
+          setLog((previous) => [...reversed, ...previous].slice(0, 50));
+          pendingEntries = [];
+        }
+        pendingEdgeCount = 0;
+      }
+      lastUiCommit = now;
+    };
 
     const frame = (now: number) => {
-      const elapsed = Math.max(0, now - lastTime);
+      // Clamp elapsed to 100 ms so returning from a background tab doesn't stall the UI.
+      const elapsed = Math.min(100, Math.max(0, now - lastTime));
       lastTime = now;
       phaseAccumulator += (elapsed * phasesPerSecond) / 1000;
 
       let current = cpuRef.current;
-      let changed = false;
-      let edgeCount = 0;
-      let newestBanner: string | null = null;
-      let newestExecuted: ExecutedEntry | null = null;
-      const newEntries: LogEntry[] = [];
-
-      // A rising edge is one CPU step; the other phase returns CLK to LOW.
-      // The cap prevents a delayed/background tab from locking up the UI.
-      let phases = Math.min(1000, Math.floor(phaseAccumulator));
+      let hitHalt = false;
+      let phases = Math.min(maxPhasesPerFrame, Math.floor(phaseAccumulator));
       phaseAccumulator -= phases;
+
+      // Guard against runaway frames on slower devices while preserving target wall-clock rate.
+      const workDeadline = performance.now() + workBudgetMs;
 
       while (phases > 0) {
         if (current.clock === 1) {
-          current = { ...current, clock: 0 };
+          current = stepFallingEdge(current);
         } else {
           const res = stepRisingEdge(current);
-          newestBanner = res.onEdge;
-          newestExecuted = {
+          pendingBanner = res.onEdge;
+          pendingExecuted = {
             pc: current.pc,
             byte: res.signalsBefore.instruction,
             mnemonic: res.signalsBefore.mnemonic,
           };
-          newEntries.push({
-            tick: res.nextState.tickCount,
-            pcBefore: current.pc,
-            pcAfter: res.nextState.pc,
-            instruction: res.signalsBefore.instruction,
-            mnemonic: res.signalsBefore.mnemonic,
-            beforeEdge: res.beforeEdge,
-            onEdge: res.onEdge,
-          });
+          if (phases <= 100 || pendingEntries.length < 50) {
+            pendingEntries.push({
+              tick: res.nextState.tickCount,
+              pcBefore: current.pc,
+              pcAfter: res.nextState.pc,
+              instruction: res.signalsBefore.instruction,
+              mnemonic: res.signalsBefore.mnemonic,
+              beforeEdge: res.beforeEdge,
+              onEdge: res.onEdge,
+            });
+            if (pendingEntries.length > 50) {
+              pendingEntries.shift();
+            }
+          }
           current = res.nextState;
-          edgeCount += 1;
+          pendingEdgeCount += 1;
+
+          if (res.signalsBefore.haltHit === 1) {
+            hitHalt = true;
+            dirtyUi = true;
+            break;
+          }
         }
-        changed = true;
+        dirtyUi = true;
         phases -= 1;
+
+        if ((pendingEdgeCount & 255) === 0 && performance.now() >= workDeadline) {
+          // Put remaining phases back so we keep exact step count across frames.
+          phaseAccumulator = Math.min(maxPhasesPerFrame, phaseAccumulator + phases);
+          break;
+        }
       }
 
-      if (changed) {
-        cpuRef.current = current;
-        setCpu(current);
+      cpuRef.current = current;
+
+      if (hitHalt || uiIntervalMs === 0 || now - lastUiCommit >= uiIntervalMs) {
+        commitUi(current, now);
       }
-      if (edgeCount > 0) {
-        setEdgeFlashKey((value) => value + edgeCount);
-        setLastEdgeBanner(newestBanner);
-        setLastExecuted(newestExecuted);
-        setLog((previous) => [...newEntries.reverse(), ...previous].slice(0, 50));
+
+      if (hitHalt) {
+        setIsPlaying(false);
+        return;
       }
 
       frameId = window.requestAnimationFrame(frame);
     };
 
     frameId = window.requestAnimationFrame(frame);
-    return () => window.cancelAnimationFrame(frameId);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      commitUi(cpuRef.current, performance.now());
+    };
   }, [isPlaying, stepsPerSecond]);
 
   const handleRisingEdge = useCallback(() => {
@@ -299,18 +378,18 @@ export default function App() {
   };
 
   const speedControl = (
-    <label className="flex w-32 sm:w-40 flex-col gap-0.5 px-2 shrink-0">
-      <span className="flex items-center justify-between text-[10px] font-semibold text-slate-600 whitespace-nowrap">
+    <label className="flex w-40 sm:w-52 flex-col gap-0.5 px-2 shrink-0">
+      <span className="flex items-center justify-between gap-2 text-[10px] font-semibold text-slate-600 whitespace-nowrap">
         <span>Tempo</span>
-        <span className="font-mono tabular-nums">{stepsPerSecond} Schritte/s</span>
+        <span className="font-mono tabular-nums">{stepsPerSecond.toLocaleString('de-DE')} Schritte/s</span>
       </span>
       <input
         type="range"
-        min={1}
-        max={100}
+        min={0}
+        max={1000}
         step={1}
-        value={stepsPerSecond}
-        onChange={(event) => setStepsPerSecond(Math.min(100, Math.max(1, Number(event.target.value))))}
+        value={stepsToSlider(stepsPerSecond)}
+        onChange={(event) => setStepsPerSecond(sliderToSteps(Number(event.target.value)))}
         aria-label="Ausführungsgeschwindigkeit in Schritten pro Sekunde"
         className="w-full h-2 accent-teal-700 cursor-pointer"
       />
@@ -322,7 +401,7 @@ export default function App() {
     if (cpu.clock === 0) {
       executeRisingEdge(cpu);
     } else {
-      setCpu((prev) => ({ ...prev, clock: 0 }));
+      setCpu((prev) => stepFallingEdge(prev));
     }
   };
 
@@ -364,13 +443,30 @@ export default function App() {
     setLastEdgeBanner(null);
   };
 
-  // Resets CPU registers, PC, Z, Carry, Zero, and Clock to 0 while keeping the user's RAM program.
+  // Resets all phase flip-flops (Power-On Reset /POR -> /CLR of FF A, J, L, S, S2)
+  const handlePowerReset = useCallback(() => {
+    setIsPlaying(false);
+    setCpu((prev) => ({
+      ...prev,
+      clock: 0,
+      fetchAddr: 0,
+      pendingJump: 0,
+      loadPhase: 0,
+      storePhase: 0,
+      storeWrite: 0,
+      manualByte: null,
+    }));
+    setLastEdgeBanner('Power-On Reset (/POR): Alle Phasen-FFs = 0');
+  }, []);
+
+  // Resets CPU registers, PC, Z, ADR, OUT, Carry, Zero, phase FFs, and Clock to 0 while keeping the user's RAM program.
   const handleResetAll = () => {
     setIsPlaying(false);
     setCpu((prev) => ({
       ...prev,
       pc: 0,
       regs: [0, 0, 0, 0, 0, 0, 0, 0],
+      adrReg: 0,
       zReg: 0,
       outReg: 0,
       carryFlag: 0,
@@ -378,6 +474,9 @@ export default function App() {
       clock: 0,
       fetchAddr: 0,
       pendingJump: 0,
+      loadPhase: 0,
+      storePhase: 0,
+      storeWrite: 0,
       manualByte: null,
       tickCount: 0,
     }));
@@ -403,6 +502,9 @@ export default function App() {
       clock: 0,
       fetchAddr: 0,
       pendingJump: 0,
+      loadPhase: 0,
+      storePhase: 0,
+      storeWrite: 0,
       manualByte: null,
     }));
     setLastEdgeBanner(null);
@@ -446,6 +548,9 @@ export default function App() {
       clock: 0,
       fetchAddr: 0,
       pendingJump: 0,
+      loadPhase: 0,
+      storePhase: 0,
+      storeWrite: 0,
       manualByte: null,
     }));
     setLastExecuted(null);
@@ -461,6 +566,7 @@ export default function App() {
     setCpu({
       pc: 0,
       regs: [0, 0, 0, 0, 0, 0, 0, 0],
+      adrReg: 0,
       zReg: 0,
       outReg: 0,
       carryFlag: 0,
@@ -468,6 +574,9 @@ export default function App() {
       clock: 0,
       fetchAddr: 0,
       pendingJump: 0,
+      loadPhase: 0,
+      storePhase: 0,
+      storeWrite: 0,
       ram: nextRam,
       manualByte: null,
       tickCount: 0,
@@ -594,6 +703,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <SchematicSvg
             onWeiter={handleWeiter}
+            onPowerReset={handlePowerReset}
             state={cpu}
             signals={signals}
             filter={lightMode ? 'all' : filter}
@@ -796,6 +906,7 @@ export default function App() {
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_296px] gap-3 items-stretch">
             <SchematicSvg
               onWeiter={handleWeiter}
+              onPowerReset={handlePowerReset}
               state={cpu}
               signals={signals}
               filter="all"
@@ -1066,6 +1177,7 @@ export default function App() {
             <div className="grid grid-cols-1 xl:grid-cols-[1fr_308px] gap-5 items-stretch">
               <SchematicSvg
                 onWeiter={handleWeiter}
+                onPowerReset={handlePowerReset}
                 state={cpu}
                 signals={signals}
                 filter={filter}

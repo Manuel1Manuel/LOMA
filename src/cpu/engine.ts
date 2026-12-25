@@ -40,13 +40,13 @@ export function computeAlu(
       return { result: diff & 0x0f, cout: diff > 15 ? 1 : 0 };
     }
     case 2: {
-      // ADDN ohne Carry
-      const sum = a + b;
+      // INC: A + 1
+      const sum = a + 1;
       return { result: sum & 0x0f, cout: sum > 15 ? 1 : 0 };
     }
     case 3: {
-      // SUBC: A + (~B) + Cin
-      const diff = a + ((~b) & 0x0f) + cin;
+      // DEC: A - 1 (A + 15, Cout=1 means kein Borrow / A >= 1)
+      const diff = a + 15;
       return { result: diff & 0x0f, cout: diff > 15 ? 1 : 0 };
     }
     case 4:
@@ -80,6 +80,7 @@ export function createInitialCpuState(): CpuState {
   return {
     pc: 0,
     regs: [3, 5, 0, 0, 0, 0, 0, 0], // A=3, B=5, G=0 (ADD) so user can test both MOV H,B and ALU right away
+    adrReg: 0,
     zReg: 0,
     outReg: 0,
     carryFlag: 0,
@@ -87,6 +88,9 @@ export function createInitialCpuState(): CpuState {
     clock: 0,
     fetchAddr: 0,
     pendingJump: 0,
+    loadPhase: 0,
+    storePhase: 0,
+    storeWrite: 0,
     ram,
     manualByte: null,
     tickCount: 0,
@@ -194,9 +198,66 @@ export function decodeMnemonic(
   if (bit1 === 1 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1) {
     return { mnemonic: `OUT ${srcName}`, category: 'OUT', summary: `Kopiert ${srcName} in das Ausgaberegister an den Leuchten.` };
   }
+  // Alle 8 Bit von Register -> Z: 110 0 1 zzz
+  if (bit1 === 1 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 1) {
+    return {
+      mnemonic: `ZALL ${srcName}`,
+      category: 'ZALL',
+      summary: `Kopiert alle 8 Bit von Register ${srcName} ins Zwischenregister Z (Bus[7:4] über WAHL → Z[7:4], Bus[3:0] über 157 ALL → Z[3:0]). Flags und ${srcName} bleiben unverändert.`,
+    };
+  }
+  // Register -> Adressregister ADR: 111 0 1 zzz
+  if (bit1 === 1 && bit2 === 1 && bit3 === 1 && bit4 === 0 && bit5 === 1) {
+    return {
+      mnemonic: `ADR ${srcName}`,
+      category: 'ADR',
+      summary: `Speichert alle 8 Bit von Register ${srcName} ins Adressregister ADR (74HC574). Z, Flags und ${srcName} bleiben unverändert.`,
+    };
+  }
   // Anhalten: 0000 0001
   if (b === 0b00000001) {
     return { mnemonic: 'HALT', category: 'HALT', summary: 'Der Takt wird gesperrt, der Zähler bleibt stehen.' };
+  }
+  // RAM[ADR] -> Z (2 Takte): 0000 0010
+  if (b === 0b00000010) {
+    return {
+      mnemonic: 'LOAD',
+      category: 'LOAD',
+      summary: '2-Takt-Befehl: Takt 1 setzt FF L und zählt PC+1. Takt 2 legt ADR auf den RAM, liest RAM[ADR] über 74HC244 auf den Bus und speichert alle 8 Bit in Z. Flags bleiben unverändert.',
+    };
+  }
+  // Z -> RAM[ADR] (2 Takte): 0000 0011
+  if (b === 0b00000011) {
+    return {
+      mnemonic: 'STORE',
+      category: 'STORE',
+      summary: '2-Takt-Befehl: Takt 1 setzt FF S und zählt PC+1. Takt 2 legt ADR auf den RAM, schaltet Z auf den Bus, öffnet Bus→RAM (74HC244) und zieht /WE nur in der 2. Takthälfte auf Low. Flags bleiben unverändert.',
+    };
+  }
+  // INC ADR: 0000 0100
+  if (b === 0b00000100) {
+    return {
+      mnemonic: 'INC ADR',
+      category: 'ADR',
+      summary: 'Erhöht das Adressregister ADR (2× 74HC193) um 1. Register A–H, Z, Carry und Zero bleiben unverändert.',
+    };
+  }
+  // DEC ADR: 0000 0101
+  if (b === 0b00000101) {
+    return {
+      mnemonic: 'DEC ADR',
+      category: 'ADR',
+      summary: 'Verringert das Adressregister ADR (2× 74HC193) um 1. Register A–H, Z, Carry und Zero bleiben unverändert.',
+    };
+  }
+
+  // SHR8 (8 Bit rechts schieben -> Z, Bit 0 -> Carry, Z==0 -> Zero): 010 0 0 zzz
+  if (bit1 === 0 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 0) {
+    return {
+      mnemonic: `SHR8 ${srcName}`,
+      category: 'SHR8',
+      summary: `Legt ${srcName} auf den Bus, schiebt alle 8 Bit um 1 Stelle nach rechts nach Z (0 → Bit7 … Bit1 → Bit0). Altes Bit 0 geht ins Carry-FF; Zero-FF wird 1, wenn das 8-Bit-Ergebnis 0 ist. ${srcName} bleibt unverändert.`,
+    };
   }
 
   // Obere 4 Bit von Register -> obere 4 Bit von Z: 010 0 1 zzz
@@ -208,9 +269,16 @@ export function decodeMnemonic(
     };
   }
 
-  // Jump Next (2-Byte): 001 000 xx
+  // Jump Next (2-Byte): 001 000 xx (JNZ/JZ/JC/JMP) und 001 001 01 (JNC)
   if (bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 0 && bit6 === 0) {
     const cond = (bit7 << 1) | bit8;
+    if (cond === 0) {
+      return {
+        mnemonic: 'JNZ next',
+        category: 'JNZ',
+        summary: '2-Byte-Befehl: Wenn Zero-FF = 0 (nicht Null), springt der PC auf das nächste Byte (reine 8-Bit-Adresse). Sonst wird das nächste Byte übersprungen.',
+      };
+    }
     if (cond === 1) {
       return {
         mnemonic: 'JZ next',
@@ -225,17 +293,10 @@ export function decodeMnemonic(
         summary: '2-Byte-Befehl: Wenn Carry-FF = 1, springt der PC auf das nächste Byte (reine 8-Bit-Adresse). Sonst wird das nächste Byte übersprungen.',
       };
     }
-    if (cond === 3) {
-      return {
-        mnemonic: 'JMP next',
-        category: 'JMP',
-        summary: '2-Byte-Befehl: Springt immer auf die reine 8-Bit-Adresse im nächsten Byte (PC+1 wird nicht als Befehl ausgeführt).',
-      };
-    }
     return {
-      mnemonic: 'NOP (JMP? 00)',
-      category: 'NOP',
-      summary: 'Sprung-Code 001 000 00 ist frei. Zähler zählt normal um 1 weiter.',
+      mnemonic: 'JMP next',
+      category: 'JMP',
+      summary: '2-Byte-Befehl: Springt immer auf die reine 8-Bit-Adresse im nächsten Byte (PC+1 wird nicht als Befehl ausgeführt).',
     };
   }
 
@@ -248,6 +309,15 @@ export function decodeMnemonic(
     };
   }
 
+  // JNC next (2-Byte): 001 001 01
+  if (b === 0b00100101) {
+    return {
+      mnemonic: 'JNC next',
+      category: 'JNC',
+      summary: '2-Byte-Befehl (001 00101): Wenn Carry-FF = 0 (kein Übertrag), springt der PC auf das nächste Byte. Sonst wird das nächste Byte übersprungen.',
+    };
+  }
+
   return {
     mnemonic: `NOP (${formatByte(b)})`,
     category: 'NOP',
@@ -256,16 +326,26 @@ export function decodeMnemonic(
 }
 
 export function evaluateSignals(state: CpuState): EvaluatedSignals {
-  const instruction =
+  // Multi-cycle phase signals derived directly from phase flip-flops (FF A, FF L, FF S, FF S2)
+  const storeActive: Bit = (state.storePhase | state.storeWrite) as Bit;
+  const memPhase: Bit = (state.loadPhase | storeActive) as Bit;
+  const isAddrByte = state.fetchAddr === 1;
+  // NOR(fetchAddr, memPhase): 1 during normal instruction fetch, 0 during ADDR / LOAD Takt 2 / STORE Takt 2
+  const cmdAllow: Bit = (state.fetchAddr | memPhase) === 0 ? 1 : 0;
+
+  // 2× 74HC157 RAM-Adress-Mux: S=0 -> PC, S=1 -> ADR
+  const ramAddr = memPhase === 1 ? state.adrReg & 0xff : state.pc & 0xff;
+  // 6116 RAM outputs (tri-stated when ramOe_n = storeActive = 1)
+  const ramOe_n: Bit = storeActive;
+  const ramByte =
     state.manualByte !== null
       ? state.manualByte & 0xff
-      : (state.ram[state.pc & 0xff] ?? 0) & 0xff;
+      : (state.ram[ramAddr] ?? 0) & 0xff;
+  const instruction = ramByte;
 
-  const isAddrByte = state.fetchAddr === 1;
-  // Hardware model: 2x 74HC08 (8x AND with /A = NOT fetchAddr) pull the instruction bus
-  // to 0000 0000 (NOP) during the raw 8-bit jump address byte, while raw `instruction`
-  // bypasses the AND bank straight into the PC target address (D0-D7).
-  const cmdByte = isAddrByte ? 0 : instruction;
+  // 2× 74HC08 (8× UND with cmdAllow = NOR(fetchAddr, memPhase)) pull the command bus
+  // to 0000 0000 (NOP) during Jump ADDR-byte, LOAD cycle 2, and STORE cycle 2.
+  const cmdByte = cmdAllow === 1 ? instruction : 0;
 
   const bit1 = ((cmdByte >> 7) & 1) as Bit;
   const bit2 = ((cmdByte >> 6) & 1) as Bit;
@@ -289,25 +369,47 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const inIdx = (bit1 << 2) | (bit2 << 1) | bit3;
   const outIdx = (bit6 << 2) | (bit7 << 1) | bit8;
 
-  // Input-Decoder 74HC138 (G1=bit4, /G2A=clock, /G2B=GND — automatically OFF when cmdByte=0!)
-  const inDecEnabled = bit4 === 1 && state.clock === 0;
+  // HALT detector (0000 0001) -> system clock OR gate (sysClk = clock OR haltHit)
+  const haltNorA: Bit = (bit1 | bit2 | bit3 | bit4) === 0 ? 1 : 0;
+  const haltNorB: Bit = (bit5 | bit6 | bit7 | (bit8 ^ 1)) === 0 ? 1 : 0;
+  const haltHit: Bit = (haltNorA & haltNorB) as Bit;
+  const sysClk: Bit = (state.clock | haltHit) as Bit;
+
+  // LOAD (0000 0010), STORE (0000 0011), INC ADR (0000 0100), DEC ADR (0000 0101) (reuse NOR4 A = B1–B4=0)
+  const loadNorB: Bit = (bit5 | bit6 | (bit7 ^ 1) | bit8) === 0 ? 1 : 0;
+  const storeNorB: Bit = (bit5 | bit6 | (bit7 ^ 1) | (bit8 ^ 1)) === 0 ? 1 : 0;
+  const incAdrNorB: Bit = (bit5 | (bit6 ^ 1) | bit7 | bit8) === 0 ? 1 : 0;
+  const decAdrNorB: Bit = (bit5 | (bit6 ^ 1) | bit7 | (bit8 ^ 1)) === 0 ? 1 : 0;
+  const loadHit: Bit = (haltNorA & loadNorB) as Bit;
+  const storeHit: Bit = (haltNorA & storeNorB) as Bit;
+  const incAdrHit: Bit = (haltNorA & incAdrNorB) as Bit;
+  const decAdrHit: Bit = (haltNorA & decAdrNorB) as Bit;
+
+  // SHR8 (010 0 0 zzz): pure Boolean logic on gated command bus
+  const shr8Nor: Bit = (bit1 | (bit2 ^ 1) | bit3 | bit4) === 0 ? 1 : 0;
+  const shr8Hit_n: Bit = (shr8Nor & (bit5 ^ 1)) === 1 ? 0 : 1;
+  const shr8Hit: Bit = (shr8Hit_n ^ 1) as Bit;
+
+  // Input-Decoder 74HC138 (G1=bit4, /G2A=sysClk, /G2B=GND — OFF when cmdByte=0!)
+  const inDecEnabled = bit4 === 1 && sysClk === 0;
   const inDecTargetIdx = bit4 === 1 ? inIdx : null;
   const inDecY: [Bit, Bit, Bit, Bit, Bit, Bit, Bit, Bit] = [1, 1, 1, 1, 1, 1, 1, 1];
   if (inDecEnabled) {
     inDecY[inIdx] = 0;
   }
 
-  // Output-Decoder 74HC138 (G1=bit5, /G2=GND — automatically OFF when cmdByte=0!)
-  const outDecEnabled = bit5 === 1;
-  const outDecTargetIdx = bit5 === 1 ? outIdx : null;
+  // Output-Decoder 74HC138 (G1 = OR(bit5, shr8Hit), /G2=GND — OFF when cmdByte=0!)
+  const outDecEnabled = (bit5 | shr8Hit) === 1;
+  const outDecTargetIdx = outDecEnabled ? outIdx : null;
   const outDecY: [Bit, Bit, Bit, Bit, Bit, Bit, Bit, Bit] = [1, 1, 1, 1, 1, 1, 1, 1];
   if (outDecEnabled) {
     outDecY[outIdx] = 0;
   }
 
-  // Erkenner Z auf Bus (xxx 1 0000) — pure Boolean logic on gated command bus
+  // Erkenner Z auf Bus (xxx 1 0000) AND forced during STORE cycle 2 (storeActive=1)
   const nor5678: Bit = (bit5 | bit6 | bit7 | bit8) === 0 ? 1 : 0;
-  const zOe_n: Bit = (nor5678 & bit4) === 1 ? 0 : 1;
+  const zOeDet_n: Bit = (nor5678 & bit4) === 1 ? 0 : 1;
+  const zOe_n: Bit = (zOeDet_n & (storeActive ^ 1)) as Bit;
 
   // Erkenner ALU (00001 zzz) — pure Boolean logic on gated command bus
   const nor1234: Bit = (bit1 | bit2 | bit3 | bit4) === 0 ? 1 : 0;
@@ -320,83 +422,131 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const constHiHit_n: Bit = (bit1 & notBit2 & nor45) === 1 ? 0 : 1;
   const zHiBusHit_n: Bit =
     bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1 ? 0 : 1;
-  const selHiS: Bit = bit1 === 0 && bit2 === 1 && bit4 === 0 && bit5 === 1 ? 1 : 0;
-  const zlhHit_n: Bit = selHiS === 1 && bit3 === 1 ? 0 : 1;
-  const zllHit_n: Bit =
-    bit1 === 1 && bit2 === 0 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
-  const muxDirS: Bit = (zlhHit_n & zllHit_n) === 1 ? 0 : 1;
-  const outNor: Bit = ((bit1 ^ 1) | bit2 | (bit3 ^ 1) | bit4) === 0 ? 1 : 0;
-  const outHit_n: Bit = (outNor & bit5) === 1 ? 0 : 1;
-  const haltNorA: Bit = (bit1 | bit2 | bit3 | bit4) === 0 ? 1 : 0;
-  const haltNorB: Bit = (bit5 | bit6 | bit7 | (bit8 ^ 1)) === 0 ? 1 : 0;
-  const haltHit: Bit = (haltNorA & haltNorB) as Bit;
+
+  // Erkenner ZALL (110 01 zzz) & ADR (111 01 zzz)
+  const zallNor: Bit = ((bit1 ^ 1) | (bit2 ^ 1) | bit3 | bit4) === 0 ? 1 : 0;
+  const zallHit_n: Bit = (zallNor & bit5) === 1 ? 0 : 1;
+  const adrNor: Bit = ((bit1 ^ 1) | (bit2 ^ 1) | (bit3 ^ 1) | bit4) === 0 ? 1 : 0;
+  const adrHit_n: Bit = (adrNor & bit5) === 1 ? 0 : 1;
+
+  // Unified full-byte-to-Z signal: active-Low during ZALL (11001zzz) OR LOAD cycle 2 (FF L=1)
+  const zAllLoad_n: Bit = (zallHit_n & (state.loadPhase ^ 1)) as Bit;
+  const zAllS: Bit = zAllLoad_n === 0 ? 1 : 0;
+
+  // Nibble direct copy detectors: ZHH (01001), ZLH (01101), ZLL (10001)
   const zhhHit_n: Bit =
     bit1 === 0 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
+  const zlhHit_n: Bit =
+    bit1 === 0 && bit2 === 1 && bit3 === 1 && bit4 === 0 && bit5 === 1 ? 0 : 1;
+  const zllHit_n: Bit =
+    bit1 === 1 && bit2 === 0 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
+
+  // 74HC157 (WAHL) select: 1 for Bus[7:4] during ZHH, ZLH, ZALL, or LOAD cycle 2
+  const selHiS: Bit = (zhhHit_n & zlhHit_n & zAllLoad_n) === 0 ? 1 : 0;
+  // 157 DIR select: 1 for direct WAHL output during ZLH or ZLL
+  const muxDirS: Bit = (zlhHit_n & zllHit_n) === 0 ? 1 : 0;
+
+  const outNor: Bit = ((bit1 ^ 1) | bit2 | (bit3 ^ 1) | bit4) === 0 ? 1 : 0;
+  const outHit_n: Bit = (outNor & bit5) === 1 ? 0 : 1;
   const muxS: Bit = constHit_n === 0 ? 1 : 0;
   const muxHiS: Bit = constHiHit_n === 0 ? 1 : 0;
 
-  // Jump logic (001 000 xx = Jump Next 2-Byte, 001 001 00 = JMP H)
+  // RAM buffers and write strobe derived purely from flip-flops and sysClk
+  const ramBufOe_n: Bit = (state.fetchAddr | state.loadPhase) === 0 ? 1 : 0; // NOR(A, L)
+  const ramWriteBufOe_n: Bit = storeActive === 1 ? 0 : 1; // NOT(storeActive)
+  const ramWe_n: Bit = (state.storeWrite & sysClk) === 1 ? 0 : 1; // NAND(FF S2, sysClk)
+  const pcCountEn: Bit = memPhase === 1 ? 0 : 1; // NOT(memPhase)
+
+  // Jump logic (001 000 xx = JNZ/JZ/JC/JMP, 001 001 01 = JNC, 001 001 00 = JMP H)
   const isJmpPrefix = bit1 === 0 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 0;
   const jmpPrefix_n: Bit = isJmpPrefix ? 0 : 1;
-  const jmpCondSel = (bit7 << 1) | bit8;
-  const jmpCondInputs: [Bit, Bit, Bit, Bit] = [
-    0, // D0 (00): frei
-    state.zeroFlag, // D1 (01): JZ
-    state.carryFlag, // D2 (10): JC
-    1, // D3 (11): JMP next (immer)
+  const jmpCondSel = (bit6 << 2) | (bit7 << 1) | bit8;
+  const jmpCondInputs: [Bit, Bit, Bit, Bit, Bit, Bit, Bit, Bit] = [
+    (state.zeroFlag ^ 1) as Bit, // D0 (000): JNZ
+    state.zeroFlag, // D1 (001): JZ
+    state.carryFlag, // D2 (010): JC
+    1, // D3 (011): JMP next (immer)
+    0, // D4 (100): JMP H (1-Takt-Direktsprung)
+    (state.carryFlag ^ 1) as Bit, // D5 (101): JNC
+    0, // D6 (110): frei
+    0, // D7 (111): frei
   ];
   const jmpCondY: Bit = jmpCondInputs[jmpCondSel];
-  const jmpNextHit_n: Bit = isJmpPrefix && bit6 === 0 && jmpCondSel !== 0 ? 0 : 1;
+  const jmpNextHit_n: Bit =
+    isJmpPrefix && (bit6 === 0 || (bit7 === 0 && bit8 === 1)) ? 0 : 1;
   const jmpHHit_n: Bit = isJmpPrefix && bit6 === 1 && bit7 === 0 && bit8 === 0 ? 0 : 1;
 
-  // Bus resolution
+  // Bus resolution from tri-state /OE drivers (matches real 74HC hardware!)
+  const drivers: { name: string; value: number }[] = [];
+  if (ramBufOe_n === 0 && ramOe_n === 0) {
+    drivers.push({
+      name: state.loadPhase === 1 ? `RAM[${ramAddr}] (LOAD)` : 'RAM (8-Bit-Adresse)',
+      value: ramByte & 0xff,
+    });
+  }
+  if (jmpHHit_n === 0) {
+    drivers.push({ name: 'Reg H (JMP H)', value: state.regs[7] & 0xff });
+  }
+  if (outDecEnabled) {
+    drivers.push({ name: `Reg ${REGISTER_NAMES[outIdx]}`, value: state.regs[outIdx] & 0xff });
+  }
+  if (zOe_n === 0) {
+    drivers.push({
+      name: storeActive === 1 ? 'Z (STORE → RAM)' : 'Z',
+      value: state.zReg & 0xff,
+    });
+  }
+
   let busDriven = false;
   let busSource = 'Hi-Z (niemand)';
   let busValue = 0;
-
-  if (isAddrByte) {
-    // Raw 8-bit jump target byte from RAM feeds PC directly (NOT an instruction!)
+  if (drivers.length === 1) {
     busDriven = true;
-    busSource = 'RAM (8-Bit-Adresse)';
-    busValue = instruction & 0xff;
-  } else if (jmpHHit_n === 0) {
+    busSource = drivers[0].name;
+    busValue = drivers[0].value;
+  } else if (drivers.length > 1) {
     busDriven = true;
-    busSource = 'Reg H (JMP H)';
-    busValue = state.regs[7] & 0xff;
-  } else if (outDecEnabled && zOe_n === 1) {
-    busDriven = true;
-    busSource = `Reg ${REGISTER_NAMES[outIdx]}`;
-    busValue = state.regs[outIdx] & 0xff;
-  } else if (zOe_n === 0 && !outDecEnabled) {
-    busDriven = true;
-    busSource = 'Z';
-    busValue = state.zReg & 0xff;
-  } else if (outDecEnabled && zOe_n === 0) {
-    busDriven = true;
-    busSource = 'Konflikt!';
+    busSource = `Konflikt! (${drivers.map((d) => d.name).join(' + ')})`;
     busValue = 0;
   }
 
   // ALU (always computes continuously!)
   const aluA = state.regs[0] & 0x0f;
-  // Umschalter vor ALU-Eingang B: bei ZHH/ZLH obere, sonst untere 4 Bus-Bits
-  const aluB = ((busDriven ? busValue : 0) >> (selHiS === 1 ? 4 : 0)) & 0x0f;
+  const rawBusLow = (busDriven ? busValue : 0) & 0x0f;
+  const rawBusHigh = ((busDriven ? busValue : 0) >> 4) & 0x0f;
+  // 74HC157 (WAHL): S=1 selects Bus[7:4], S=0 selects Bus[3:0]
+  const aluB = selHiS === 1 ? rawBusHigh : rawBusLow;
   const aluOp = state.regs[6] & 0x07;
   const aluCin = state.carryFlag;
   const { result: aluResult, cout: aluCout } = computeAlu(aluA, aluB, aluOp, aluCin);
   const aluZeroNow: Bit = aluResult === 0 ? 1 : 0;
 
-  // 74HC157 Mux LO (before Z[3:0]) & 74HC157 Mux HI (before Z[7:4])
+  // 74HC157 chain before Z[3:0]: DIR -> LO -> ALL -> SHR8_LO -> Z D0..D3
+  // 74HC157 (HI) before Z[7:4]: WAHL / KONSTH -> SHR8_HI -> Z D4..D7
   const constVal = (bit3 << 3) | (bit6 << 2) | (bit7 << 1) | bit8;
-  const muxOut = muxS === 1 ? constVal : muxDirS === 1 ? aluB : aluResult;
+  const dirOut = muxDirS === 1 ? aluB : aluResult;
+  const muxLoOut = muxS === 1 ? constVal : dirOut;
+  const muxOut = zAllS === 1 ? rawBusLow : muxLoOut;
   const muxHiOut = muxHiS === 1 ? constVal : aluB;
 
-  // Clock gating logic (OR with clock -> blocked during address byte!)
-  const zClkEnable_n: Bit = (aluHit_n & constHit_n & zlhHit_n & zllHit_n) as Bit;
-  const zHiClkEnable_n: Bit = (constHiHit_n & zHiBusHit_n & zhhHit_n) as Bit;
-  const clkZ: Bit = (state.clock | zClkEnable_n) as Bit;
-  const clkZHi: Bit = (state.clock | zHiClkEnable_n) as Bit;
-  const clkFlags: Bit = (state.clock | aluHit_n) as Bit;
+  // Hardwired 8-bit shift right (SHR8: 010 00 zzz)
+  const busForShift = busDriven ? busValue & 0xff : 0;
+  const shr8Val = (busForShift >> 1) & 0xff;
+  const shr8Carry: Bit = (busForShift & 1) as Bit;
+  const shr8Zero: Bit = shr8Val === 0 ? 1 : 0;
+  const zInLow = shr8Hit === 1 ? shr8Val & 0x0f : muxOut;
+  const zInHigh = shr8Hit === 1 ? (shr8Val >> 4) & 0x0f : muxHiOut;
+  const carryNext: Bit = shr8Hit === 1 ? shr8Carry : aluCout;
+  const zeroNext: Bit = shr8Hit === 1 ? shr8Zero : aluZeroNow;
+
+  // Clock gating logic (OR with sysClk -> blocked during masked cycles!)
+  const zClkEnable_n: Bit = (aluHit_n & constHit_n & zlhHit_n & zllHit_n & zAllLoad_n & shr8Hit_n) as Bit;
+  const zHiClkEnable_n: Bit = (constHiHit_n & zHiBusHit_n & zhhHit_n & zAllLoad_n & shr8Hit_n) as Bit;
+  const flagsClkEnable_n: Bit = (aluHit_n & shr8Hit_n) as Bit;
+  const clkZ: Bit = (sysClk | zClkEnable_n) as Bit;
+  const clkZHi: Bit = (sysClk | zHiClkEnable_n) as Bit;
+  const clkAdr: Bit = (sysClk | adrHit_n) as Bit;
+  const clkFlags: Bit = (sysClk | flagsClkEnable_n) as Bit;
 
   // PC /LOAD is active Low for JMP H (1-cycle) OR address-byte phase when pendingJump=1
   const pcLoad_n: Bit = jmpHHit_n === 0 || (isAddrByte && state.pendingJump === 1) ? 0 : 1;
@@ -410,10 +560,26 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
             ? `Reine 8-Bit-Sprungadresse (${formatByte(instruction)} = ${instruction}). Wird nicht als Befehl ausgeführt — PC springt bei Flanke nach ${instruction}.`
             : `Reine 8-Bit-Sprungadresse (${formatByte(instruction)} = ${instruction}). Sprungbedingung war 0 — wird als Datenbyte übersprungen.`,
       }
+    : state.loadPhase === 1
+    ? {
+        mnemonic: `LOAD Takt 2 (RAM[${ramAddr}])`,
+        category: 'LOAD' as const,
+        summary: `Befehlsleitungen gesperrt, Zähler wartet. RAM-Adresse kommt aus ADR (${ramAddr}); RAM[${ramAddr}] = ${ramByte} (${formatByte(ramByte)}) wird über 74HC244 auf den Bus und in Z geladen.`,
+      }
+    : storeActive === 1
+    ? {
+        mnemonic: `STORE Takt 2 (Z → RAM[${ramAddr}])`,
+        category: 'STORE' as const,
+        summary:
+          ramWe_n === 0
+            ? `2. Takthälfte (CLK=1): /WE = 0 aktiv! Z (${state.zReg}) wird über 74HC244 (Bus→RAM) in RAM[${ramAddr}] geschrieben.`
+            : `1. Takthälfte (CLK=0): ADR (${ramAddr}) und Z (${state.zReg}) liegen über 74HC244 (Bus→RAM) stabil an; /WE folgt bei CLK=1.`,
+      }
     : decodeMnemonic(instruction, state.regs[6]);
 
   return {
     instruction,
+    cmdByte,
     bits,
     bit1,
     bit2,
@@ -441,7 +607,9 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
     aluResult,
     aluCout,
     aluZeroNow,
+    sysClk,
     nor5678,
+    zOeDet_n,
     zOe_n,
     nor1234,
     aluHit_n,
@@ -450,22 +618,52 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
     constHit_n,
     constHiHit_n,
     zHiBusHit_n,
+    zallHit_n,
+    adrHit_n,
+    zAllLoad_n,
+    zAllS,
     zhhHit_n,
     outHit_n,
     haltHit,
+    loadHit,
+    storeHit,
+    incAdrHit,
+    decAdrHit,
+    shr8Hit_n,
+    shr8Hit,
+    shr8Val,
+    shr8Carry,
+    shr8Zero,
+    carryNext,
+    zeroNext,
     selHiS,
     zlhHit_n,
     zllHit_n,
     muxDirS,
     muxS,
     muxHiS,
+    storeActive,
+    memPhase,
+    cmdAllow,
+    ramAddr,
+    ramByte,
+    ramOe_n,
+    ramBufOe_n,
+    ramWriteBufOe_n,
+    ramWe_n,
+    pcCountEn,
     constVal,
+    muxLoOut,
     muxOut,
     muxHiOut,
+    zInLow,
+    zInHigh,
     zClkEnable_n,
     zHiClkEnable_n,
+    flagsClkEnable_n,
     clkZ,
     clkZHi,
+    clkAdr,
     clkFlags,
     isAddrByte,
     jmpPrefix_n,
@@ -481,63 +679,93 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   };
 }
 
+/**
+ * Simulates the falling edge of the system clock (1 -> 0):
+ * FF S2 (74HC74 clocked by NOT(sysClk)) latches FF S, so /WE = NAND(FF S2, sysClk)
+ * is strictly active only during the HIGH (second) half of STORE cycle 2!
+ */
+export function stepFallingEdge(state: CpuState): CpuState {
+  if (state.clock === 0) return state;
+  return {
+    ...state,
+    clock: 0,
+    storeWrite: state.storePhase,
+  };
+}
+
 export function stepRisingEdge(state: CpuState, weiterPressed = false): {
   nextState: CpuState;
   beforeEdge: string;
   onEdge: string;
   signalsBefore: EvaluatedSignals;
 } {
-  // Always evaluate as if in Low phase right before the rising edge (0 -> 1)
-  const preState: CpuState = { ...state, clock: 0 };
+  // If we were still in the HIGH phase, perform the real falling edge first (latches FF S -> FF S2)
+  const preState: CpuState =
+    state.clock === 1 ? stepFallingEdge(state) : { ...state };
   const sig = evaluateSignals(preState);
 
   // HALT: keine Flanke erreicht den Rechner (CLK bleibt High)
   if ((sig.haltHit & (weiterPressed ? 0 : 1)) === 1) {
     return {
-      nextState: { ...state, clock: 1 },
+      nextState: { ...preState, clock: 1 },
       beforeEdge: 'HALT',
       onEdge: 'Angehalten: Zähler bleibt stehen',
       signalsBefore: sig,
     };
   }
 
-  const nextRegs = [...state.regs] as CpuState['regs'];
-  let nextZ = state.zReg;
-  let nextCarry = state.carryFlag;
-  let nextZero = state.zeroFlag;
-  let nextPc = state.pc;
-  let nextFetchAddr: Bit = 0;
-  let nextPendingJump: Bit = 0;
+  const nextRegs = [...preState.regs] as CpuState['regs'];
+  const nextRam = [...preState.ram];
+  let nextAdr = preState.adrReg;
+  let nextOut = preState.outReg;
+  let nextZ = preState.zReg;
+  let nextCarry = preState.carryFlag;
+  let nextZero = preState.zeroFlag;
+  let nextPc = preState.pc;
+
+  // Phase flip-flops clocked on sysClk↑ (from current gated command bus)
+  const nextFetchAddr: Bit = sig.jmpNextHit_n === 0 ? 1 : 0;
+  const nextPendingJump: Bit = sig.jmpNextHit_n === 0 ? sig.jmpCondY : 0;
+  const nextLoadPhase: Bit = sig.loadHit;
+  const nextStorePhase: Bit = sig.storeHit;
+  // FF S2 only clocks on falling edge (!sysClk↑), so it holds its value into the HIGH half of this cycle!
+  const nextStoreWrite: Bit = preState.storeWrite;
 
   const beforeParts: string[] = [];
   const edgeParts: string[] = [];
 
   if (sig.isAddrByte) {
     // Raw 8-bit address phase: NEVER decode or modify registers/Z/flags!
-    const targetAddr = sig.instruction & 0xff;
+    const targetAddr = sig.ramByte & 0xff;
     beforeParts.push(`Adress-Phase: ${formatByte(targetAddr)} (${targetAddr})`);
-    if (state.pendingJump === 1) {
+    if (preState.pendingJump === 1) {
       beforeParts.push('/LOAD=0 (Bedingung war 1)');
       nextPc = targetAddr;
       edgeParts.push(`PC ← ${nextPc} (Sprung)`);
     } else {
       beforeParts.push('Bedingung war 0 → Byte überspringen');
-      nextPc = (state.pc + 1) & 0xff;
+      nextPc = (preState.pc + 1) & 0xff;
       edgeParts.push(`PC → ${nextPc} (Adress-Byte überspr.)`);
     }
     return {
       nextState: {
-        ...state,
+        ...preState,
         pc: nextPc,
         regs: nextRegs,
+        adrReg: nextAdr,
+        outReg: nextOut,
         zReg: nextZ,
         carryFlag: nextCarry,
         zeroFlag: nextZero,
         clock: 1,
         fetchAddr: 0,
         pendingJump: 0,
+        loadPhase: 0,
+        storePhase: 0,
+        storeWrite: nextStoreWrite,
+        ram: nextRam,
         manualByte: null,
-        tickCount: state.tickCount + 1,
+        tickCount: preState.tickCount + 1,
       },
       beforeEdge: beforeParts.join(' · '),
       onEdge: edgeParts.join(' · '),
@@ -551,7 +779,14 @@ export function stepRisingEdge(state: CpuState, weiterPressed = false): {
     beforeParts.push('Bus = Hi-Z');
   }
 
-  // Register write via Input-Decoder rising edge
+  if (preState.loadPhase === 1) {
+    beforeParts.push(`LOAD Takt 2: RAM[${sig.ramAddr}] = ${sig.ramByte} · PC wartet`);
+  }
+  if (sig.storeActive === 1) {
+    beforeParts.push(`STORE Takt 2: Z (${preState.zReg}) → RAM[${sig.ramAddr}] · /WE=0 in 2. Takthälfte`);
+  }
+
+  // Register write via Input-Decoder rising edge (suppressed when cmdAllow=0)
   if (sig.inDecTargetIdx !== null) {
     const targetName = REGISTER_NAMES[sig.inDecTargetIdx];
     beforeParts.push(`EI=1 → ${targetName} bereit`);
@@ -559,64 +794,97 @@ export function stepRisingEdge(state: CpuState, weiterPressed = false): {
     edgeParts.push(`${targetName} ← ${sig.busValue}`);
   }
 
-  let nextOut = state.outReg;
+  // ADR register write / count (2× 74HC193): /LOAD via /ADR, UP via INC ADR, DOWN via DEC ADR
+  if (sig.adrHit_n === 0) {
+    nextAdr = sig.busValue & 0xff;
+    edgeParts.push(`ADR ← ${nextAdr} (${formatByte(nextAdr)})`);
+  } else if (sig.incAdrHit === 1) {
+    nextAdr = (preState.adrReg + 1) & 0xff;
+    edgeParts.push(`ADR++ → ${nextAdr}`);
+  } else if (sig.decAdrHit === 1) {
+    nextAdr = (preState.adrReg - 1) & 0xff;
+    edgeParts.push(`ADR-- → ${nextAdr}`);
+  }
+
+  // OUT register write via CLK OUT = sysClk OR /OUT
   if (sig.outHit_n === 0) {
     nextOut = sig.busValue & 0xff;
     edgeParts.push(`Ausgabe ← ${nextOut}`);
   }
 
-  // Z[3:0] register write via CLK Z_LO rising edge (ALU or KONST 11x00xxx)
+  // Z[3:0] register write via CLK Z_LO rising edge (ALU, KONST, ZLH, ZLL, ZALL, LOAD Takt 2, or SHR8)
   if (sig.zClkEnable_n === 0) {
     const srcDesc =
-      sig.muxS === 1
+      sig.shr8Hit === 1
+        ? `SHR8 (${sig.busSource} >> 1) = ${sig.shr8Val}`
+        : sig.muxS === 1
         ? `Konstante LO ${sig.constVal}`
+        : sig.zAllS === 1
+        ? `Bus[3:0] von ${sig.busSource}`
         : sig.muxDirS === 1
         ? `Bus[${sig.selHiS === 1 ? '7:4' : '3:0'}] direkt von ${sig.busSource}`
         : `ALU ${ALU_OP_NAMES[sig.aluOp]} (${sig.aluA}, ${sig.aluB}) = ${sig.aluResult}`;
-    beforeParts.push(`74HC157 S=${sig.muxS} → ${srcDesc}`);
-    nextZ = (nextZ & 0xf0) | (sig.muxOut & 0x0f);
-    edgeParts.push(`Z[3:0] ← ${toBin(sig.muxOut & 0x0f, 4)} (Z=${nextZ})`);
+    beforeParts.push(`74HC157 → ${srcDesc}`);
+    nextZ = (nextZ & 0xf0) | (sig.zInLow & 0x0f);
+    edgeParts.push(`Z[3:0] ← ${toBin(sig.zInLow & 0x0f, 4)} (Z=${nextZ})`);
   }
 
-  // Z[7:4] register write via CLK Z_HI rising edge (KONSTH 10x00xxx or ZHI 00101zzz)
+  // Z[7:4] register write via CLK Z_HI rising edge (KONSTH, ZHI, ZHH, ZALL, LOAD Takt 2, or SHR8)
   if (sig.zHiClkEnable_n === 0) {
     const srcDesc =
-      sig.muxHiS === 1
+      sig.shr8Hit === 1
+        ? `SHR8 high (${toBin(sig.zInHigh, 4)})`
+        : sig.muxHiS === 1
         ? `Konstante HI ${sig.constVal} (${toBin(sig.constVal, 4)})`
         : `Bus[${sig.selHiS === 1 ? '7:4' : '3:0'}] von ${sig.busSource} (${toBin(sig.aluB, 4)})`;
-    beforeParts.push(`74HC157 HI S=${sig.muxHiS} → ${srcDesc}`);
-    nextZ = ((sig.muxHiOut & 0x0f) << 4) | (nextZ & 0x0f);
-    edgeParts.push(`Z[7:4] ← ${toBin(sig.muxHiOut & 0x0f, 4)} (Z=${nextZ})`);
+    beforeParts.push(`74HC157 HI → ${srcDesc}`);
+    nextZ = ((sig.zInHigh & 0x0f) << 4) | (nextZ & 0x0f);
+    edgeParts.push(`Z[7:4] ← ${toBin(sig.zInHigh & 0x0f, 4)} (Z=${nextZ})`);
   }
 
-  // Carry & Zero Flip-Flops via CLK Flags rising edge (ONLY on ALU command 00001!)
-  if (sig.aluHit_n === 0) {
-    nextCarry = sig.aluCout;
-    nextZero = sig.aluZeroNow;
+  // Carry & Zero Flip-Flops via CLK Flags rising edge (ALU 00001 OR SHR8 01000)
+  if (sig.flagsClkEnable_n === 0) {
+    nextCarry = sig.carryNext;
+    nextZero = sig.zeroNext;
     edgeParts.push(`Carry ← ${nextCarry}, Zero ← ${nextZero}`);
   }
 
-  // PC Counter (2× 74HC163): 2-byte Jump Next, 1-byte JMP H, or +1
-  if (sig.jmpNextHit_n === 0) {
-    nextFetchAddr = 1;
-    nextPendingJump = sig.jmpCondY;
-    nextPc = (state.pc + 1) & 0xff;
-    beforeParts.push(`2-Byte-Sprung (${sig.mnemonic}) · Bed.=${sig.jmpCondY}`);
-    edgeParts.push(`PC → ${nextPc} (Adress-Byte folgt, Sprung=${sig.jmpCondY === 1 ? 'JA' : 'NEIN'})`);
-  } else if (sig.jmpHHit_n === 0) {
-    beforeParts.push(`/LOAD=0 · Register H = ${state.regs[7]}`);
-    nextPc = state.regs[7] & 0xff;
+  // STORE cycle 2 HIGH phase: /WE = NAND(FF S2=1, sysClk=1) = 0 -> writes data bus (Z) to RAM[ADR]!
+  if (nextStoreWrite === 1) {
+    const writeAddr = sig.ramAddr & 0xff;
+    const writeVal = sig.busValue & 0xff;
+    nextRam[writeAddr] = writeVal;
+    edgeParts.push(`/WE=0 → RAM[${writeAddr}] ← ${writeVal} (${formatByte(writeVal)})`);
+  }
+
+  // PC Counter (2× 74HC163): /LOAD=0 loads bus, EN=0 waits (LOAD/STORE cycle 2), else +1
+  if (sig.pcLoad_n === 0) {
+    beforeParts.push(`/LOAD=0 · Register H = ${preState.regs[7]}`);
+    nextPc = preState.regs[7] & 0xff;
     edgeParts.push(`PC ← ${nextPc} (JMP H)`);
+  } else if (sig.pcCountEn === 0) {
+    nextPc = preState.pc & 0xff;
+    edgeParts.push(`PC bleibt ${nextPc} (wartet)`);
   } else {
-    nextPc = (state.pc + 1) & 0xff;
-    edgeParts.push(`PC → ${nextPc} (+1)`);
+    nextPc = (preState.pc + 1) & 0xff;
+    if (sig.jmpNextHit_n === 0) {
+      beforeParts.push(`2-Byte-Sprung (${sig.mnemonic}) · Bed.=${sig.jmpCondY}`);
+      edgeParts.push(`PC → ${nextPc} (Adress-Byte folgt, Sprung=${sig.jmpCondY === 1 ? 'JA' : 'NEIN'})`);
+    } else if (sig.loadHit === 1) {
+      edgeParts.push(`PC → ${nextPc} · FF L ← 1 (LOAD Takt 2 folgt)`);
+    } else if (sig.storeHit === 1) {
+      edgeParts.push(`PC → ${nextPc} · FF S ← 1 (STORE Takt 2 folgt)`);
+    } else {
+      edgeParts.push(`PC → ${nextPc} (+1)`);
+    }
   }
 
   return {
     nextState: {
-      ...state,
+      ...preState,
       pc: nextPc,
       regs: nextRegs,
+      adrReg: nextAdr,
       outReg: nextOut,
       zReg: nextZ,
       carryFlag: nextCarry,
@@ -624,8 +892,12 @@ export function stepRisingEdge(state: CpuState, weiterPressed = false): {
       clock: 1, // High phase right after rising edge
       fetchAddr: nextFetchAddr,
       pendingJump: nextPendingJump,
+      loadPhase: nextLoadPhase,
+      storePhase: nextStorePhase,
+      storeWrite: nextStoreWrite,
+      ram: nextRam,
       manualByte: null,
-      tickCount: state.tickCount + 1,
+      tickCount: preState.tickCount + 1,
     },
     beforeEdge: beforeParts.join(' · '),
     onEdge: edgeParts.join(' · '),
@@ -732,8 +1004,35 @@ export function assembleProgram(source: string): AssembleResult {
           throw new Error(`Erwartet: OUT <Quelle> (z. B. OUT B)`);
         }
         byte = 0b10101000 | parseRegIndex(parts[1]);
+      } else if (op === 'ZALL') {
+        if (parts.length !== 2) {
+          throw new Error(`Erwartet: ZALL <Quelle> (z. B. ZALL B)`);
+        }
+        byte = 0b11001000 | parseRegIndex(parts[1]);
+      } else if (op === 'ADR') {
+        if (parts.length !== 2) {
+          throw new Error(`Erwartet: ADR <Quelle> (z. B. ADR B)`);
+        }
+        byte = 0b11101000 | parseRegIndex(parts[1]);
       } else if (op === 'HALT') {
         byte = 0b00000001;
+      } else if (op === 'LOAD') {
+        byte = 0b00000010;
+      } else if (op === 'STORE') {
+        byte = 0b00000011;
+      } else if (op === 'INC' && parts[1] === 'ADR') {
+        byte = 0b00000100;
+      } else if (op === 'DEC' && parts[1] === 'ADR') {
+        byte = 0b00000101;
+      } else if (op === 'INCADR') {
+        byte = 0b00000100;
+      } else if (op === 'DECADR') {
+        byte = 0b00000101;
+      } else if (op === 'SHR8') {
+        if (parts.length !== 2) {
+          throw new Error(`Erwartet: SHR8 <Quelle> (z. B. SHR8 B)`);
+        }
+        byte = 0b01000000 | parseRegIndex(parts[1]);
       } else if (op === 'ZLH' || op === 'ZLL') {
         if (parts.length !== 2) {
           throw new Error(`Erwartet: ${op} <Quelle> (z. B. ${op} B)`);
@@ -744,15 +1043,25 @@ export function assembleProgram(source: string): AssembleResult {
           throw new Error(`Erwartet: ZHH <Quelle> (z. B. ZHH B)`);
         }
         byte = 0b01001000 | parseRegIndex(parts[1]);
-      } else if (op === 'JMP' || op === 'JZ' || op === 'JC') {
+      } else if (op === 'JMP' || op === 'JZ' || op === 'JNZ' || op === 'JC' || op === 'JNC') {
         if (parts.length !== 2) {
           throw new Error(`Erwartet: ${op} <Adresse 0–255>${op === 'JMP' ? ' oder JMP H' : ''}`);
         }
         const arg = parts[1];
+        const opcode =
+          op === 'JNZ'
+            ? 0b00100000
+            : op === 'JZ'
+            ? 0b00100001
+            : op === 'JC'
+            ? 0b00100010
+            : op === 'JNC'
+            ? 0b00100101
+            : 0b00100011;
         if (op === 'JMP' && arg === 'H') {
           byte = 0b00100100;
         } else if (arg === 'NEXT') {
-          byte = op === 'JZ' ? 0b00100001 : op === 'JC' ? 0b00100010 : 0b00100011;
+          byte = opcode;
         } else {
           const addr = arg.startsWith('0X') ? parseInt(arg, 16) : parseInt(arg, 10);
           if (Number.isNaN(addr) || addr < 0 || addr > 255) {
@@ -761,7 +1070,6 @@ export function assembleProgram(source: string): AssembleResult {
           if (bytes.length + 2 > 256) {
             throw new Error(`Zeile ${i + 1}: 2-Byte-Sprung passt nicht mehr in den 256-Byte-Speicher.`);
           }
-          const opcode = op === 'JZ' ? 0b00100001 : op === 'JC' ? 0b00100010 : 0b00100011;
           lines.push({ address: bytes.length, byte: opcode, source: `${op} next` });
           bytes.push(opcode);
           lines.push({ address: bytes.length, byte: addr & 0xff, source: `ADDR ${addr}` });

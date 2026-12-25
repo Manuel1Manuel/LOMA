@@ -59,7 +59,7 @@ export function SimulatorView({
             Programm-Editor (6116 RAM)
           </h2>
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            Schreibe Befehle (<span className="font-mono">KONST 5</span>, <span className="font-mono">KONSTH 10</span>, <span className="font-mono">ZLOAD A</span>, <span className="font-mono">GETZ C</span>, <span className="font-mono">MOV H, B</span>, <span className="font-mono">ALU B</span>, <span className="font-mono">JMP 12</span>, <span className="font-mono">JZ 8</span>, <span className="font-mono">JC 8</span>, <span className="font-mono">JMP H</span>) oder 8-Bit-Binärwerte wie <span className="font-mono">1111 1001</span>.
+            Schreibe Befehle (<span className="font-mono">KONST 5</span>, <span className="font-mono">KONSTH 10</span>, <span className="font-mono">ZALL A</span>, <span className="font-mono">ADR B</span>, <span className="font-mono">INC ADR</span>, <span className="font-mono">DEC ADR</span>, <span className="font-mono">LOAD</span>, <span className="font-mono">STORE</span>, <span className="font-mono">SHR8 B</span>, <span className="font-mono">GETZ C</span>, <span className="font-mono">MOV H, B</span>, <span className="font-mono">ALU B</span>, <span className="font-mono">JNZ 8</span>, <span className="font-mono">JNC 8</span>, <span className="font-mono">JMP 12</span>, <span className="font-mono">OUT C</span>, <span className="font-mono">HALT</span>) oder 8-Bit-Binärwerte wie <span className="font-mono">1111 1001</span>.
           </p>
         </div>
 
@@ -148,8 +148,10 @@ export function SimulatorView({
                 PC = {state.pc} · Befehl: {formatByte(signals.instruction)} · {signals.mnemonic}
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
               <span className="text-slate-600">Z = <strong className="text-slate-900">{state.zReg}</strong></span>
+              <span className="text-cyan-800">ADR = <strong>{state.adrReg}</strong></span>
+              <span className="text-slate-600">OUT = <strong className="text-slate-900">{state.outReg}</strong></span>
               <span className={state.carryFlag ? 'text-red-700 font-semibold' : 'text-slate-500'}>
                 Carry = {state.carryFlag}
               </span>

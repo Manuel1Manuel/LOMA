@@ -48,6 +48,13 @@ const OPCODE_ROWS = [
     what: 'Register zzz liegt auf dem Bus. Der zweite Umschalter (74HC157 HI) schreibt die unteren 4 Bit vom Bus in die oberen 4 Bit von Z; untere Hälfte von Z & Flags unverändert.',
   },
   {
+    pattern: '010 0 0 zzz',
+    mnemonic: 'SHR8 Quelle',
+    ei: '0',
+    eo: '0*',
+    what: 'Schiebt alle 8 Bit von Register zzz um 1 nach rechts in Z (0 → D7..D1 → D0). Bit 0 → Carry-FF, NOR8(Ergebnis) → Zero-FF. *OR(B5, SHR8) aktiviert Output-Decoder.',
+  },
+  {
     pattern: '010 0 1 zzz',
     mnemonic: 'ZHH Quelle',
     ei: '0',
@@ -76,11 +83,60 @@ const OPCODE_ROWS = [
     what: 'Kopiert Register zzz (8 Bit) in das Ausgaberegister an den 8 Leuchten.',
   },
   {
+    pattern: '110 0 1 zzz',
+    mnemonic: 'ZALL Quelle',
+    ei: '0',
+    eo: '1',
+    what: 'Kopiert alle 8 Bit von Register zzz ins Zwischenregister Z (Bus[7:4] → Z[7:4], Bus[3:0] → Z[3:0]). Flags & Quelle unverändert.',
+  },
+  {
+    pattern: '111 0 1 zzz',
+    mnemonic: 'ADR Quelle',
+    ei: '0',
+    eo: '1',
+    what: 'Lädt alle 8 Bit von Register zzz ins Adressregister ADR (2× 74HC193). Z, Flags & Quelle unverändert.',
+  },
+  {
     pattern: '000 0 0 001',
     mnemonic: 'HALT',
     ei: '0',
     eo: '0',
     what: 'Sperrt den Takt. Der Zähler bleibt stehen, bis die Weiter-Taste gedrückt wird (im Simulator: PC=0).',
+  },
+  {
+    pattern: '000 0 0 010',
+    mnemonic: 'LOAD (2 Takte)',
+    ei: '0',
+    eo: '0',
+    what: 'Takt 1: FF L = 1, PC+1. Takt 2: RAM-Adresse aus ADR, Befehlsleitungen gesperrt, PC wartet, RAM[ADR] → 74HC244 → Z (8 Bit). Flags unverändert.',
+  },
+  {
+    pattern: '000 0 0 011',
+    mnemonic: 'STORE (2 Takte)',
+    ei: '0',
+    eo: '0',
+    what: 'Takt 1: FF S = 1, PC+1. Takt 2: ADR auf RAM, Befehlsleitungen gesperrt, PC wartet, Z → Bus → 74HC244 → RAM[ADR] (/WE nur in 2. Takthälfte auf 0). Flags unverändert.',
+  },
+  {
+    pattern: '000 0 0 100',
+    mnemonic: 'INC ADR',
+    ei: '0',
+    eo: '0',
+    what: 'Erhöht ADR (2× 74HC193) direkt um +1 (Überlauf 255 → 0). Register, Z & Flags unverändert.',
+  },
+  {
+    pattern: '000 0 0 101',
+    mnemonic: 'DEC ADR',
+    ei: '0',
+    eo: '0',
+    what: 'Verringert ADR (2× 74HC193) direkt um −1 (Unterlauf 0 → 255). Register, Z & Flags unverändert.',
+  },
+  {
+    pattern: '001 000 00',
+    mnemonic: 'JNZ next (2 Byte)',
+    ei: '0',
+    eo: '0',
+    what: 'Springt zur reinen 8-Bit-Adresse im nächsten Byte, wenn Zero-FF = 0 (über /Q an 74HC151 D0).',
   },
   {
     pattern: '001 000 01',
@@ -109,6 +165,13 @@ const OPCODE_ROWS = [
     ei: '0',
     eo: '0',
     what: 'Sonder-Sprung: Legt Register H direkt auf den Bus und springt an diese 8-Bit-Adresse.',
+  },
+  {
+    pattern: '001 001 01',
+    mnemonic: 'JNC next (2 Byte)',
+    ei: '0',
+    eo: '0',
+    what: 'Springt zur reinen 8-Bit-Adresse im nächsten Byte, wenn Carry-FF = 0 (über /Q an 74HC151 D5).',
   },
 ];
 
