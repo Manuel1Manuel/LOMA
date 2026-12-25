@@ -1110,7 +1110,8 @@ export function SchematicSvg({
         )}
 
         {/* 1. DATENBUS */}
-        <Wire id="bus-trunk" onPick={handlePickWire} selected={selectedWireId === 'bus-trunk'} d="M 52 50 L 1690 50" color={COLORS.bus} width={4} active={signals.busDriven} opacity={opBus} />
+        <Wire id="bus-trunk" onPick={handlePickWire} selected={selectedWireId === 'bus-trunk'} d="M 52 50 L 2180 50" color={COLORS.bus} width={4} active={signals.busDriven} opacity={opBus} />
+        <Wire id="bus-to-out-register" onPick={handlePickWire} selected={selectedWireId === 'bus-to-out-register'} d="M 2180 50 L 2180 674" color={COLORS.bus} width={2.8} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'io'])} />
         <StateTag x={875} y={32} text={minimal ? (signals.busDriven ? toBin(signals.busValue, 8) : '--------') : `DATENBUS: ${busLabel}`} bg={signals.busDriven ? COLORS.bus : '#64748B'} opacity={opBus} />
 
         <Wire id="bus-to-pc" onPick={handlePickWire} selected={selectedWireId === 'bus-to-pc'} d="M 52 50 L 52 996 L 178 996" color={COLORS.bus} width={3.2} active={signals.pcLoad_n === 0} opacity={groupOpacity(filter, ['bus', 'jump'])} />
@@ -2042,10 +2043,13 @@ export function SchematicSvg({
           <text x="2249" y="539" textAnchor="middle" fontSize="9" fontWeight="700" fill="#1E293B">74HC574</text>
           {[7, 6, 5, 4, 3, 2, 1, 0].map((bit) => {
             const y = 562 + (7 - bit) * 16;
+            return <Wire key={'out-data-' + bit} id={'out-data-' + bit} onPick={handlePickWire} selected={selectedWireId === 'out-data-' + bit} d={'M 2180 ' + y + ' L 2190 ' + y} color={COLORS.bus} width={1.7} active={signals.busDriven} opacity={groupOpacity(filter, ['bus', 'io'])} />;
+          })}
+          {[7, 6, 5, 4, 3, 2, 1, 0].map((bit) => {
+            const y = 562 + (7 - bit) * 16;
             const on = ((state.outReg >> bit) & 1) === 1;
             return (
               <g key={bit}>
-                <Wire id={'out-bus-' + bit} onPick={handlePickWire} selected={selectedWireId === 'out-bus-' + bit} d={'M 2170 ' + y + ' L 2190 ' + y} color={COLORS.bus} width={1.7} active={signals.bits[7 - bit] === 1} opacity={groupOpacity(filter, ['io', 'bus'])} />
                 <text x="2203" y={y + 3} fontSize="7.5" fontWeight="700" fill="#64748B" style={{ fontFamily: 'var(--font-mono)' }}>{'D' + bit}</text>
                 <circle cx="2287" cy={y} r="5.6" fill={on ? '#EF4444' : '#E2E8F0'} stroke="#64748B" strokeWidth="1" />
               </g>
