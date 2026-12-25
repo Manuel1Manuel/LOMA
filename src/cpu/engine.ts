@@ -81,6 +81,7 @@ export function createInitialCpuState(): CpuState {
     pc: 0,
     regs: [3, 5, 0, 0, 0, 0, 0, 0], // A=3, B=5, G=0 (ADD) so user can test both MOV H,B and ALU right away
     zReg: 0,
+    outReg: 0,
     carryFlag: 0,
     zeroFlag: 0,
     clock: 0,
@@ -187,6 +188,15 @@ export function decodeMnemonic(
       category: 'ZHI',
       summary: `Kopiert die ${high ? 'oberen' : 'unteren'} 4 Bit von ${srcName} direkt in Z[3:0]. Z[7:4] und Flags bleiben unverändert.`,
     };
+  }
+
+  // Ausgabe: 101 0 1 zzz
+  if (bit1 === 1 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1) {
+    return { mnemonic: `OUT ${srcName}`, category: 'OUT', summary: `Kopiert ${srcName} in das Ausgaberegister an den Leuchten.` };
+  }
+  // Anhalten: 0000 0001
+  if (b === 0b00000001) {
+    return { mnemonic: 'HALT', category: 'HALT', summary: 'Der Takt wird gesperrt, der Zähler bleibt stehen.' };
   }
 
   // Obere 4 Bit von Register -> obere 4 Bit von Z: 010 0 1 zzz
@@ -315,6 +325,9 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
   const zllHit_n: Bit =
     bit1 === 1 && bit2 === 0 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
   const muxDirS: Bit = (zlhHit_n & zllHit_n) === 1 ? 0 : 1;
+  const outHit_n: Bit =
+    bit1 === 1 && bit2 === 0 && bit3 === 1 && bit4 === 0 && bit5 === 1 ? 0 : 1;
+  const haltHit: Bit = cmdByte === 0b00000001 ? 1 : 0;
   const zhhHit_n: Bit =
     bit1 === 0 && bit2 === 1 && bit3 === 0 && bit4 === 0 && bit5 === 1 ? 0 : 1;
   const muxS: Bit = constHit_n === 0 ? 1 : 0;
@@ -436,6 +449,8 @@ export function evaluateSignals(state: CpuState): EvaluatedSignals {
     constHiHit_n,
     zHiBusHit_n,
     zhhHit_n,
+    outHit_n,
+    haltHit,
     selHiS,
     zlhHit_n,
     zllHit_n,
@@ -473,6 +488,16 @@ export function stepRisingEdge(state: CpuState): {
   // Always evaluate as if in Low phase right before the rising edge (0 -> 1)
   const preState: CpuState = { ...state, clock: 0 };
   const sig = evaluateSignals(preState);
+
+  // HALT: keine Flanke erreicht den Rechner (CLK bleibt High)
+  if (sig.haltHit === 1) {
+    return {
+      nextState: { ...state, clock: 1 },
+      beforeEdge: 'HALT',
+      onEdge: 'Angehalten: Zähler bleibt stehen',
+      signalsBefore: sig,
+    };
+  }
 
   const nextRegs = [...state.regs] as CpuState['regs'];
   let nextZ = state.zReg;
@@ -532,6 +557,12 @@ export function stepRisingEdge(state: CpuState): {
     edgeParts.push(`${targetName} ← ${sig.busValue}`);
   }
 
+  let nextOut = state.outReg;
+  if (sig.outHit_n === 0) {
+    nextOut = sig.busValue & 0xff;
+    edgeParts.push(`Ausgabe ← ${nextOut}`);
+  }
+
   // Z[3:0] register write via CLK Z_LO rising edge (ALU or KONST 11x00xxx)
   if (sig.zClkEnable_n === 0) {
     const srcDesc =
@@ -584,6 +615,7 @@ export function stepRisingEdge(state: CpuState): {
       ...state,
       pc: nextPc,
       regs: nextRegs,
+      outReg: nextOut,
       zReg: nextZ,
       carryFlag: nextCarry,
       zeroFlag: nextZero,
@@ -693,6 +725,13 @@ export function assembleProgram(source: string): AssembleResult {
         }
         const src = parseRegIndex(parts[1]);
         byte = 0b00101000 | src;
+      } else if (op === 'OUT') {
+        if (parts.length !== 2) {
+          throw new Error(`Erwartet: OUT <Quelle> (z. B. OUT B)`);
+        }
+        byte = 0b10101000 | parseRegIndex(parts[1]);
+      } else if (op === 'HALT') {
+        byte = 0b00000001;
       } else if (op === 'ZLH' || op === 'ZLL') {
         if (parts.length !== 2) {
           throw new Error(`Erwartet: ${op} <Quelle> (z. B. ${op} B)`);

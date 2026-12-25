@@ -69,6 +69,20 @@ const OPCODE_ROWS = [
     what: 'Kopiert die unteren 4 Bit von Register zzz direkt in die unteren 4 Bit von Z; obere Hälfte von Z & Flags unverändert.',
   },
   {
+    pattern: '101 0 1 zzz',
+    mnemonic: 'OUT Quelle',
+    ei: '0',
+    eo: '1',
+    what: 'Kopiert Register zzz (8 Bit) in das Ausgaberegister an den 8 Leuchten.',
+  },
+  {
+    pattern: '000 0 0 001',
+    mnemonic: 'HALT',
+    ei: '0',
+    eo: '0',
+    what: 'Sperrt den Takt. Der Zähler bleibt stehen, bis die Weiter-Taste gedrückt wird (im Simulator: PC=0).',
+  },
+  {
     pattern: '001 000 01',
     mnemonic: 'JZ next (2 Byte)',
     ei: '0',
