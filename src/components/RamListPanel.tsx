@@ -93,6 +93,7 @@ export function RamListPanel({
   onClearRam,
 }: RamListPanelProps) {
   const [editingAddr, setEditingAddr] = useState<number | null>(null);
+  const [followPc, setFollowPc] = useState(true);
   const [draft, setDraft] = useState('');
   const [importText, setImportText] = useState('');
   const [exportFallback, setExportFallback] = useState<string | null>(null);
@@ -100,6 +101,7 @@ export function RamListPanel({
   const noticeTimerRef = useRef<number | null>(null);
   const exportRef = useRef<HTMLTextAreaElement | null>(null);
   const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const ramScrollRef = useRef<HTMLDivElement | null>(null);
 
   const showNotice = (kind: 'ok' | 'err', text: string, op?: 'copy' | 'paste') => {
     setNotice({ kind, op, text });
@@ -127,13 +129,11 @@ export function RamListPanel({
     exportRef.current.select();
   }, [exportFallback]);
 
-  // Auto-scroll active PC row into view when PC changes
   useEffect(() => {
+    if (!followPc) return;
     const el = rowRefs.current.get(pc);
-    if (el) {
-      el.scrollIntoView({ block: 'nearest' });
-    }
-  }, [pc]);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }, [pc, followPc]);
 
   const toggleBit = (addr: number, bitIndexFromLeft: number) => {
     const mask = 1 << (7 - bitIndexFromLeft);
@@ -192,6 +192,28 @@ export function RamListPanel({
             ) : (
               <Copy className="w-3.5 h-3.5" />
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFollowPc(false);
+              if (ramScrollRef.current) ramScrollRef.current.scrollTop = 0;
+            }}
+            title="RAM-Ansicht auf Adresse 0–7 fixieren"
+            className="px-1.5 py-1 text-[11px] font-mono font-semibold rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer leading-none"
+          >
+            0–7 fix
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFollowPc(true);
+              requestAnimationFrame(() => rowRefs.current.get(pc)?.scrollIntoView({ block: 'nearest' }));
+            }}
+            title="Ansicht folgt wieder dem aktiven Befehl"
+            className={`px-1.5 py-1 text-[11px] font-mono font-semibold rounded border cursor-pointer leading-none ${followPc ? 'border-teal-300 bg-teal-50 text-teal-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+          >
+            {followPc ? 'Folgen ✓' : 'Folgen'}
           </button>
           <button
             type="button"
@@ -319,7 +341,7 @@ export function RamListPanel({
       )}
 
       {/* Scrollable 256-address binary RAM table */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 font-mono">
+      <div ref={ramScrollRef} className="flex-1 overflow-y-auto divide-y divide-slate-100 font-mono">
         {ram.map((byte, addr) => {
           const isCurrent = addr === pc;
           const bin = toBin(byte, 8);
